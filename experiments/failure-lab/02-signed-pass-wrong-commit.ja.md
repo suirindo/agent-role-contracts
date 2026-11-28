@@ -10,20 +10,21 @@
 
 ```sh
 git clone https://github.com/suirindo/agent-role-contracts.git
+git -C agent-role-contracts checkout --detach 03a47a13da924efbbb930e01c1c43c3421602f3b
 node agent-role-contracts/experiments/failure-lab/02-signed-pass-wrong-commit/review-receipt-fixture.mjs
 ```
 
 前提条件はNode.js 22以上です。ほかに導入するものはなく、clone後にネットワークは使いません。フィクスチャのファイルは、DEVの記事のコードブロックとバイト単位で同一です。
 
-| ケース | 判定 | 結果 |
+| ケース | ゲートの判定 | 期待判定の検証 |
 | --- | --- | --- |
-| 一致する受領書 | 証拠のみ | PASS |
-| 新しいコミット | 古い候補 | PASS |
-| ポリシー変更 | 古いポリシー | PASS |
-| 別の署名者 | 信頼できない署名者 | PASS |
-| 受領書なし | 保留 | PASS |
+| 一致する受領書 | 証拠のみ。許可ではない | 合格 |
+| 新しいコミット | 拒否：古い候補 | 合格 |
+| ポリシー変更 | 拒否：古いポリシー | 合格 |
+| 別の署名者 | 拒否：信頼できない署名者 | 合格 |
+| 受領書なし | 保留：受領書なし | 合格 |
 
-各行は、ゲートが期待どおりの判定を返したという検証の結果です。判定名は`EVIDENCE_MATCHED_ONLY`、`DENY_STALE_CANDIDATE`、`DENY_STALE_POLICY`、`DENY_UNTRUSTED_SIGNER`、`PENDING_MISSING_RECEIPT`です。成功条件を「証拠のみ」と呼ぶのは意図的です。有効な受領書は、ひとつの対象についての証拠にすぎません。
+「期待判定の検証」欄の「合格」は、フィクスチャが期待したゲート判定を返したことを示します。受領書の受入や操作の許可を意味しません。判定名は`EVIDENCE_MATCHED_ONLY`、`DENY_STALE_CANDIDATE`、`DENY_STALE_POLICY`、`DENY_UNTRUSTED_SIGNER`、`PENDING_MISSING_RECEIPT`です。成功条件を「証拠のみ」と呼ぶのは意図的です。有効な受領書は、ひとつの対象についての証拠にすぎません。
 
 ## この例が示さないこと
 
@@ -35,7 +36,9 @@ node agent-role-contracts/experiments/failure-lab/02-signed-pass-wrong-commit/re
 
 ## 実行結果
 
-出力全文は英語版にあります。5行すべてが`PASS`で、最後の行は`5/5 fixture assertions passed`です。記録した実行は2回です。公開時の実行は2026-11-17、Node.js v22.16.0でした。リポジトリのコピーは2026-11-28に、macOS（arm64）、Node.js v24.11.1で再実行し、同じ5行と終了コード0を確認しました。リポジトリのファイルとDEV記事のコードブロックは`diff`で比べ、同一でした。LinuxとWindowsでは実行していません。
+出力全文は英語版にあります。5行すべてが`PASS`で、最後の行は`5/5 fixture assertions passed`です。公開時の実行は2026-11-17、Node.js v22.16.0でした。リポジトリのコピーは2026-11-28に、macOS（arm64）、Node.js v24.11.1で再実行し、同じ5行と終了コード0を確認しました。リポジトリのファイルとDEV記事のコードブロックは`diff`で比べ、同一でした。LinuxとWindowsでの実行記録はありません。
+
+これとは別に、独立したレビュアーが2026-11-28に、コミット`03a47a13da924efbbb930e01c1c43c3421602f3b`のフィクスチャを、macOS（arm64）、Node.js v24.11.1で再実行しました。英語版の出力全文との一致と終了コード0を確認しています。上の再現手順で固定したSHAに対応するのは、この独立した確認の実行です。
 
 ## 実際のマージゲートがさらに見るもの
 

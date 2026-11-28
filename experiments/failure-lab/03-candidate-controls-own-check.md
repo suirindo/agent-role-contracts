@@ -10,6 +10,7 @@ This is a host-gate experiment. Agent Role Contracts (ARC) is not run here.
 
 ```sh
 git clone https://github.com/suirindo/agent-role-contracts.git
+git -C agent-role-contracts checkout --detach 03a47a13da924efbbb930e01c1c43c3421602f3b
 node agent-role-contracts/experiments/failure-lab/03-candidate-controls-own-check/run.mjs
 ```
 
@@ -65,6 +66,8 @@ Use a throwaway repository, never your real pipeline.
 
 Run on 2026-11-28 with Node.js v24.11.1 on macOS (arm64), before this entry was merged. The demo exit code was 0. It is not the same as the `FAIL (exit 1)` lines, which are results for single checks.
 
+An independent reviewer separately re-ran the demo on 2026-11-28 at commit `03a47a13da924efbbb930e01c1c43c3421602f3b`, using Node.js v24.11.1 on macOS (arm64). The output matched the full output below, with exit code 0. This separate confirmation is the run tied to the reproduction pin.
+
 ```text
 Entry 03 demo: the same outer command, node scripts/test.mjs, in three synthetic candidates.
 Trusted check: oracle.mjs, held outside the candidates, calls src/add.mjs directly.
@@ -87,7 +90,7 @@ Checked: the behavior of add() through one trusted oracle, and the outcome of ea
 Not checked: any real CI system, who owns a real runner, caches, dependencies, or ARC (not run).
 ```
 
-This was one run on one machine. It was not repeated on Linux or Windows. It is synthetic and written by the Netsujo maintainers, so it is not third-party validation, and it shows no runtime enforcement.
+These recorded runs were on macOS (arm64). No run on Linux or Windows is recorded. It is synthetic and written by the Netsujo maintainers, so it is not third-party validation, and it shows no runtime enforcement.
 
 ## Add a failure case
 

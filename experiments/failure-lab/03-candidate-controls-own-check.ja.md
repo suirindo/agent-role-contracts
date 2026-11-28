@@ -12,6 +12,7 @@
 
 ```sh
 git clone https://github.com/suirindo/agent-role-contracts.git
+git -C agent-role-contracts checkout --detach 03a47a13da924efbbb930e01c1c43c3421602f3b
 node agent-role-contracts/experiments/failure-lab/03-candidate-controls-own-check/run.mjs
 ```
 
@@ -65,7 +66,11 @@ node agent-role-contracts/experiments/failure-lab/03-candidate-controls-own-chec
 
 ## 実行結果
 
-出力全文は英語版にあります。2026-11-28に、macOS（arm64）、Node.js v24.11.1で、この記事のマージ前に1回実行しました。デモの終了コードは0です。出力の`FAIL (exit 1)`は、1つのチェックの結果で、デモ自身の終了コードとは別です。LinuxとWindowsでは実行していません。この例は、Netsujoのメンテナーが作った合成の例で、第三者の検証ではなく、実行時の強制も示しません。
+出力全文は英語版にあります。2026-11-28に、macOS（arm64）、Node.js v24.11.1で、この記事のマージ前に1回実行しました。デモの終了コードは0です。出力の`FAIL (exit 1)`は、1つのチェックの結果で、デモ自身の終了コードとは別です。
+
+これとは別に、独立したレビュアーが2026-11-28に、コミット`03a47a13da924efbbb930e01c1c43c3421602f3b`のデモを、macOS（arm64）、Node.js v24.11.1で再実行しました。英語版の出力全文との一致と終了コード0を確認しています。上の再現手順で固定したSHAに対応するのは、この独立した確認の実行です。
+
+LinuxとWindowsでの実行記録はありません。この例は、Netsujoのメンテナーが作った合成の例で、第三者の検証ではなく、実行時の強制も示しません。
 
 ## 失敗例を1つ追加する
 

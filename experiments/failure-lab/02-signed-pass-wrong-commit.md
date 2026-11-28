@@ -8,20 +8,21 @@ This is a host-gate experiment. Agent Role Contracts (ARC) is not run here. ARC 
 
 ```sh
 git clone https://github.com/suirindo/agent-role-contracts.git
+git -C agent-role-contracts checkout --detach 03a47a13da924efbbb930e01c1c43c3421602f3b
 node agent-role-contracts/experiments/failure-lab/02-signed-pass-wrong-commit/review-receipt-fixture.mjs
 ```
 
 Requirement: Node.js 22 or newer. Nothing else is installed, and no network is used after the clone. The fixture file is byte for byte the code block in the DEV article.
 
-| Case | Decision | Result |
+| Case | Gate decision | Assertion |
 | --- | --- | --- |
-| Matching receipt | evidence only | PASS |
-| Newer commit | stale candidate | PASS |
-| Policy changed | stale policy | PASS |
-| Other signer | untrusted signer | PASS |
-| No receipt | pending | PASS |
+| Matching receipt | Evidence only; no permission | PASS |
+| Newer commit | DENY: stale candidate | PASS |
+| Policy changed | DENY: stale policy | PASS |
+| Other signer | DENY: untrusted signer | PASS |
+| No receipt | PENDING: missing receipt | PASS |
 
-Each row is an assertion that the gate returned the expected decision. The decision names are `EVIDENCE_MATCHED_ONLY`, `DENY_STALE_CANDIDATE`, `DENY_STALE_POLICY`, `DENY_UNTRUSTED_SIGNER` and `PENDING_MISSING_RECEIPT`. The success condition is called evidence only on purpose: a valid receipt is evidence about one subject.
+PASS in the Assertion column means the fixture returned the expected gate decision. It does not mean the receipt was accepted or an action was authorized. The decision names are `EVIDENCE_MATCHED_ONLY`, `DENY_STALE_CANDIDATE`, `DENY_STALE_POLICY`, `DENY_UNTRUSTED_SIGNER` and `PENDING_MISSING_RECEIPT`. The success condition is called evidence only on purpose: a valid receipt is evidence about one subject.
 
 ## What this does and does not show
 
@@ -42,7 +43,9 @@ PASS: receipt missing -> PENDING_MISSING_RECEIPT
 5/5 fixture assertions passed. No merge or runtime execution was authorized.
 ```
 
-Two runs are recorded. The published run was on 2026-11-17 with Node.js v22.16.0. The repository copy was re-run on 2026-11-28 with Node.js v24.11.1 on macOS (arm64), with the same five lines and exit code 0. The repository file was compared with the code block in the DEV article using `diff`, and the two are identical. Neither run was repeated on Linux or Windows.
+The published run was on 2026-11-17 with Node.js v22.16.0. The repository copy was re-run on 2026-11-28 with Node.js v24.11.1 on macOS (arm64), with the same five lines and exit code 0. The repository file was compared with the code block in the DEV article using `diff`, and the two are identical. No run on Linux or Windows is recorded.
+
+An independent reviewer re-ran the fixture on 2026-11-28 at commit `03a47a13da924efbbb930e01c1c43c3421602f3b`, using Node.js v24.11.1 on macOS (arm64). The output matched the full output above, with exit code 0. This separate confirmation is the run tied to the reproduction pin.
 
 ## Where a real merge gate goes further
 
