@@ -1,6 +1,6 @@
 # 候補が、自分のPASSを作るチェックを管理できるか
 
-[English](https://github.com/suirindo/agent-role-contracts/blob/main/experiments/failure-lab/03-candidate-controls-own-check.md)
+[English](https://github.com/suirindo/agent-role-contracts/blob/main/experiments/failure-lab/03-candidate-controls-own-check.md) | [DEV](https://dev.to/netsujo/can-the-candidate-control-the-check-that-produces-its-own-pass-4jmi)
 
 この文書は英語版の要約です。出力全文と詳しい説明は英語版が正本です。
 

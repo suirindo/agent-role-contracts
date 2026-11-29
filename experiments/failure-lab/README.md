@@ -10,7 +10,7 @@ These are synthetic, offline fixtures. They are not production incident reports,
 | --- | --- | --- |
 | 01 | [Tests pass for both patches; one edits an out-of-scope file](01-green-tests-out-of-scope-file.md) ([日本語の要約](01-green-tests-out-of-scope-file.ja.md)) | [#134](https://github.com/suirindo/agent-role-contracts/issues/134) |
 | 02 | [A signed PASS for the wrong commit](02-signed-pass-wrong-commit.md) ([日本語の要約](02-signed-pass-wrong-commit.ja.md)) | [DEV](https://dev.to/netsujo/arc-failure-lab-2-a-signed-pass-for-the-wrong-commit-23lg) |
-| 03 | [Can the candidate control the check that produces its own PASS?](03-candidate-controls-own-check.md) ([日本語の要約](03-candidate-controls-own-check.ja.md)) | [#134](https://github.com/suirindo/agent-role-contracts/issues/134) |
+| 03 | [Can the candidate control the check that produces its own PASS?](03-candidate-controls-own-check.md) ([日本語の要約](03-candidate-controls-own-check.ja.md)) | [DEV](https://dev.to/netsujo/can-the-candidate-control-the-check-that-produces-its-own-pass-4jmi), [#134](https://github.com/suirindo/agent-role-contracts/issues/134) |
 
 Run an entry from the repository root:
 

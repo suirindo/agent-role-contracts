@@ -1,6 +1,6 @@
 # Can the candidate control the check that produces its own PASS?
 
-[日本語の要約](https://github.com/suirindo/agent-role-contracts/blob/main/experiments/failure-lab/03-candidate-controls-own-check.ja.md)
+[日本語の要約](https://github.com/suirindo/agent-role-contracts/blob/main/experiments/failure-lab/03-candidate-controls-own-check.ja.md) | [DEV](https://dev.to/netsujo/can-the-candidate-control-the-check-that-produces-its-own-pass-4jmi)
 
 A merge gate runs the same command for every candidate: `node scripts/test.mjs`. The command never changes. But the script it calls lives in the candidate. A candidate that rewrites its own test step can report success without running a single test, and the gate records the same PASS line as before. This entry reproduces that in a throwaway directory, next to a check that the candidate does not control.
 
