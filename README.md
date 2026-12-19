@@ -8,6 +8,8 @@ Choose a starting point: [run the demo](#quick-start--three-minutes), [use the c
 
 The checker validates declarations. A PASS does not grant execution permission.
 
+In the [recorded T4 results](experiments/external-evaluation/acs-conformance/README.md), changing only a fictional tool definition left the declared subject unchanged. The binding check passed. As expected, it did not detect the external change (`EXPECTED_MISS`). At the resource server, compare the actual operation and parameters with what the user confirmed and the authorization permits. The offline example does not test that step.
+
 ## Quick Start — three minutes
 
 **Requirements:** Git and **Node.js 22.5 or newer**, with npm. Clone once, then run the demo:
