@@ -86,6 +86,10 @@ The demo's README has the steps, including how to list changed paths and which r
 
 Two points decide how much the check can tell you. The wider the declared scope, the fewer paths ARC can flag. And ARC checks only the paths you pass to it, so the list of changed paths has to be complete and has to come from a method you trust.
 
+## What if the extra edit is undone?
+
+Pedro, the maintainer of PatchFerry, independently reproduced A and B using his own tool. We added two cases. Restoring the file in a later commit hides it from the final diff but leaves it in the history. Restoring it before committing leaves no trace in either list. [Run the ARC comparison and see the PatchFerry results](https://github.com/suirindo/agent-role-contracts/tree/main/experiments/failure-lab/01-restored-paths) from a current source checkout.
+
 ## Add a failure case
 
 [ARC Failure Lab #1](https://github.com/suirindo/agent-role-contracts/issues/134) is open for one synthetic, self-contained example from a workflow you can describe publicly. A reply should include:
