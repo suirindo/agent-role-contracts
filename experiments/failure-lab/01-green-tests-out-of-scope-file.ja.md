@@ -47,6 +47,12 @@ node agent-role-contracts/experiments/git-diff-demo/run.mjs
 
 このラボを開いたIssueには、メンテナーが公開リポジトリをクリーンにcloneして再実行した記録が1件あります（2026-11-15、macOS）。これは内部での再現であり、第三者による検証ではありません。
 
+## 範囲外の変更を元に戻すとどうなるか
+
+PatchFerryの開発者Pedroさんは、自身のツールでAとBを独立に再現しました。私たちは復元のタイミングが異なる2例を加えました。別のコミットで元に戻したファイルは、最終差分から消えてもコミット履歴に残ります。コミット前に戻すと、どちらの一覧にも残りません。
+
+[ARCの比較例とPatchFerryの検証記録](https://github.com/suirindo/agent-role-contracts/tree/main/experiments/failure-lab/01-restored-paths)では、同じ権限のまま、ARCに渡すパスの集め方だけを変えて結果を確かめられます。上の固定版とは別に、現在のソースを取得して実行してください。
+
 ## 失敗例を1つ追加する
 
 [ARC Failure Lab #1](https://github.com/suirindo/agent-role-contracts/issues/134)では、公開できる合成の再現例を1つ受け付けています。次の5点を書いてください。

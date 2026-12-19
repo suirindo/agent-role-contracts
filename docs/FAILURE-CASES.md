@@ -34,6 +34,8 @@ It then repairs the task declaration in memory and returns to PASS.
 
 Use this case when evaluating whether a task can drift beyond the executor's declared write scope without being noticed.
 
+What if the extra edit was later undone? The [restored-path example](https://github.com/suirindo/agent-role-contracts/tree/main/experiments/failure-lab/01-restored-paths) compares the same ARC declaration against a final diff and a commit history. It also describes Pedro's independent A/B reproduction with PatchFerry and the two restoration cases we added.
+
 ## 2. Implementer and reviewer collapse into one declared role
 
 Run:
