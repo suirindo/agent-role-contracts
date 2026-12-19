@@ -29,6 +29,30 @@ test('entry 01 prints the real demo output byte for byte', () => {
   assert.equal(block[1] + '\n', result.stdout);
 });
 
+test('entry 01 compares endpoint and history evidence for the same declared scope', () => {
+  const example = '01-restored-paths';
+  const entry = join(labDir, example, 'run.mjs');
+  const result = spawnSync(process.execPath, [entry], {
+    cwd: tmpdir(), encoding: 'utf8', timeout: 60000,
+  });
+  assert.equal(result.status, 0, result.error?.message ?? result.stderr);
+  assert.deepEqual(result.stdout.trim().split(/\r?\n/), [
+    'A | final diff: PASS | commit history: PASS',
+    'B | final diff: FLAG config/release.json | commit history: FLAG config/release.json',
+    'C | final diff: PASS | commit history: FLAG config/release.json',
+    'D | final diff: PASS | commit history: PASS',
+    'A, C and D have the same final Git tree.',
+  ]);
+  for (const page of [en, ja, read(root, 'docs', 'FAILURE-CASES.md')]) {
+    assert.ok(page.includes('/experiments/failure-lab/' + example + ')'));
+  }
+  const guide = read(labDir, example, 'README.md');
+  assert.ok(guide.includes('node experiments/failure-lab/' + example + '/run.mjs'));
+  for (const comment of ['7847109453', '7857452371', '7857712201']) {
+    assert.ok(guide.includes('#issuecomment-' + comment));
+  }
+});
+
 test('entry 01 and its Japanese summary give the same commands and pin one commit', () => {
   const commands = text => [...text.matchAll(/```sh\n([\s\S]*?)\n```/g)].map(m => m[1]);
   assert.equal(commands(en).length, 1);
