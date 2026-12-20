@@ -159,8 +159,8 @@ test('READMEs make no positive enforcement, guarantee or diff-reading claim and 
 });
 
 test('root READMEs link the demo in one click and keep the existing transcript intact', () => {
-  assert.match(readFileSync(join(root, 'README.md'), 'utf8'), /\]\(experiments\/git-diff-demo\/README\.md\)/);
-  assert.match(readFileSync(join(root, 'README.ja.md'), 'utf8'), /\]\(experiments\/git-diff-demo\/README\.ja\.md\)/);
+  assert.match(readFileSync(join(root, 'README.md'), 'utf8'), /\]\(https:\/\/github\.com\/suirindo\/agent-role-contracts\/blob\/[0-9a-f]{40}\/experiments\/git-diff-demo\/README\.md\)/);
+  assert.match(readFileSync(join(root, 'README.ja.md'), 'utf8'), /\]\(https:\/\/github\.com\/suirindo\/agent-role-contracts\/blob\/[0-9a-f]{40}\/experiments\/git-diff-demo\/README\.ja\.md\)/);
   for (const link of ['../adoption/FIRST-TASK.md', '../adoption/README.md', '../adoption/integrations/']) assert.ok(existsSync(join(demoDir, link)), link);
   for (const link of ['../adoption/FIRST-TASK.ja.md', '../adoption/README.ja.md']) assert.ok(existsSync(join(demoDir, link)), link);
 });
