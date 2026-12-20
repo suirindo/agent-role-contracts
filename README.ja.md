@@ -4,11 +4,11 @@
 
 **役割・権限宣言・引き継ぎの矛盾を、エージェントを起動せずに検査する。**
 
-[デモを試す](#3分で体験する-quick-start)、[自分のリポジトリで使う](https://github.com/suirindo/agent-role-contracts/blob/main/experiments/adoption/README.ja.md)、[実業務で評価する](experiments/external-evaluation/README.md)から始められます。
+[デモを試す](#3分で体験する-quick-start)、[自分のリポジトリで使う](https://github.com/suirindo/agent-role-contracts/blob/main/experiments/adoption/README.ja.md)、[実業務で評価する](https://github.com/suirindo/agent-role-contracts/blob/e84a5a19063bd7bde031dd021da845ec128586a2/experiments/external-evaluation/README.md)から始められます。
 
 ARCが検査するのは宣言の整合性です。PASSは実行許可を与えません。
 
-[T4の保存済み検証結果](experiments/external-evaluation/acs-conformance/README.md)では、架空のツール定義だけを変更しても宣言された対象は変わらず、紐付けの検査は通りました。この外部変更を検出しないのは想定どおりです（`EXPECTED_MISS`）。リソースサーバーでは、実際の操作と引数を、利用者が確認した内容および認可で許された範囲と照合する必要があります。このオフラインの例では、その照合は検証していません。
+[T4の保存済み検証結果](https://github.com/suirindo/agent-role-contracts/blob/e84a5a19063bd7bde031dd021da845ec128586a2/experiments/external-evaluation/acs-conformance/README.md)では、架空のツール定義だけを変更しても宣言された対象は変わらず、紐付けの検査は通りました。この外部変更を検出しないのは想定どおりです（`EXPECTED_MISS`）。リソースサーバーでは、実際の操作と引数を、利用者が確認した内容および認可で許された範囲と照合する必要があります。このオフラインの例では、その照合は検証していません。
 
 ## 3分で体験する Quick Start
 
@@ -44,7 +44,7 @@ node agent-role-contracts/experiments/git-diff-demo/run.mjs
 | A：`src/greet.mjs` | PASS | PASS |
 | B：A＋`config/release.json` | PASS | `config/release.json`：FAIL `TASK_WRITE_SCOPE_OUTSIDE_AUTHORITY` |
 
-パスを列挙するのはデモです。ARCはGitを読まず、書込みも止めません。[出力全文・限界・エラー表](experiments/git-diff-demo/README.ja.md)を参照してください。
+パスを列挙するのはデモです。ARCはGitを読まず、書込みも止めません。[出力全文・限界・エラー表](https://github.com/suirindo/agent-role-contracts/blob/e84a5a19063bd7bde031dd021da845ec128586a2/experiments/git-diff-demo/README.ja.md)を参照してください。
 
 自分のワークフローで同じような例があれば、公開できる合成の再現例を1つ、[ARC Failure Lab #1（#134）](https://github.com/suirindo/agent-role-contracts/issues/134)へ投稿できます（英語、日本語の説明あり）。ARCで検知できない例も対象です。
 
@@ -100,7 +100,7 @@ Netsujoは、**Building trustworthy infrastructure for AI agents in the real wor
 
 このOSSのPASSをruntime権限へ変換しません。本人確認、実際のアクセス権、外部操作の強制、証拠の真正性、業務上の受入は別の責務です。より広い信頼インフラの主張は、それらの境界を特定の実行環境で統合・検証できた範囲に限定します。
 
-次は[タスクのscopeを変更して自分で検査する](docs/QUICKSTART.md)、[1つの実ワークフローで評価する](docs/EVALUATE-WORKFLOW.md)、[5つの具体的な失敗例を再現する](docs/FAILURE-CASES.md)、[エージェント切替時に再検証する項目](docs/AGENT-SWITCH-REVALIDATION.md)と[停止ゲート](experiments/stop-gate/README.ja.md)（source-only実験）、[詳細な3-role例](#詳細な3-role例)、[構成と互換性の境界](docs/COMPATIBILITY.md)、[実サービス統合時の責任境界](docs/INTEGRATION.md)へ進めます。実ワークフローで試した結果は[専用フィードバックフォーム](https://github.com/suirindo/agent-role-contracts/issues/new?template=workflow-feedback.yml)から共有できます。既存の制御で十分だった、という結果も有用です。改善提案は[Contributing](CONTRIBUTING.md)と[Issues](https://github.com/suirindo/agent-role-contracts/issues)を参照してください。
+次は[タスクのscopeを変更して自分で検査する](docs/QUICKSTART.md)、[1つの実ワークフローで評価する](docs/EVALUATE-WORKFLOW.md)、[5つの具体的な失敗例を再現する](docs/FAILURE-CASES.md)、[エージェント切替時に再検証する項目](docs/AGENT-SWITCH-REVALIDATION.md)と[停止ゲート](https://github.com/suirindo/agent-role-contracts/blob/e84a5a19063bd7bde031dd021da845ec128586a2/experiments/stop-gate/README.ja.md)（source-only実験）、[詳細な3-role例](#詳細な3-role例)、[構成と互換性の境界](docs/COMPATIBILITY.md)、[実サービス統合時の責任境界](docs/INTEGRATION.md)へ進めます。実ワークフローで試した結果は[専用フィードバックフォーム](https://github.com/suirindo/agent-role-contracts/issues/new?template=workflow-feedback.yml)から共有できます。既存の制御で十分だった、という結果も有用です。改善提案は[Contributing](CONTRIBUTING.md)と[Issues](https://github.com/suirindo/agent-role-contracts/issues)を参照してください。
 
 一度きりの閲覧で終わらず、また使いたいと感じた場合は[リポジトリをStar](https://github.com/suirindo/agent-role-contracts)して保存してください。実ワークフローで何が役立ったかも共有されると、次の変更を想像ではなく実証に基づいて決められます。
 
@@ -112,7 +112,7 @@ Netsujoは、**Building trustworthy infrastructure for AI agents in the real wor
 
 **PASS ≠ 実行権限。** PASSは、実行した検査の範囲で供給された宣言が整合していることを示します。本人確認、実際のアクセス権、side effectの強制、証拠検証、実行承認は別の責務です。
 
-[公開v1.0.0を固定した外部評価キット](experiments/external-evaluation/README.md)では、実ワークフローの宣言と意図的な矛盾を再現し、[証拠記録テンプレート](experiments/external-evaluation/EVIDENCE_TEMPLATE.md)で結果を共有できます。合成例のPASSと第三者による実タスクの利用証拠は分けて扱います。
+[公開v1.0.0を固定した外部評価キット](https://github.com/suirindo/agent-role-contracts/blob/e84a5a19063bd7bde031dd021da845ec128586a2/experiments/external-evaluation/README.md)では、実ワークフローの宣言と意図的な矛盾を再現し、[証拠記録テンプレート](https://github.com/suirindo/agent-role-contracts/blob/e84a5a19063bd7bde031dd021da845ec128586a2/experiments/external-evaluation/EVIDENCE_TEMPLATE.md)で結果を共有できます。合成例のPASSと第三者による実タスクの利用証拠は分けて扱います。
 
 **安定版は`1.0.1`（npm `latest`）です。** このREADMEはそのパッケージに同梱されています。`1.0.0`は前の安定版、`0.5.0`は互換性検証用の履歴版です。`1.0.0`のnpm公開と検証の記録は[issue #52](https://github.com/suirindo/agent-role-contracts/issues/52)にあります。Node.js 22.5以上が必要で、既存のimport、同期・非同期API、CLI、12個のschema version/ID、fail-closedな宣言、G1 digestを維持します。ただし公開・PASSは実行者の本人確認、runtimeでのアクセス制御、本番導入を証明しません。
 

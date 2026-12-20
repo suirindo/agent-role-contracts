@@ -4,11 +4,11 @@
 
 **Catch out-of-scope agent tasks, self-review, and stale handoffs before execution.**
 
-Choose a starting point: [run the demo](#quick-start--three-minutes), [use the checker in your own repository](https://github.com/suirindo/agent-role-contracts/tree/main/experiments/adoption), or [evaluate a real workflow](experiments/external-evaluation/README.md).
+Choose a starting point: [run the demo](#quick-start--three-minutes), [use the checker in your own repository](https://github.com/suirindo/agent-role-contracts/tree/main/experiments/adoption), or [evaluate a real workflow](https://github.com/suirindo/agent-role-contracts/blob/e84a5a19063bd7bde031dd021da845ec128586a2/experiments/external-evaluation/README.md).
 
 The checker validates declarations. A PASS does not grant execution permission.
 
-In the [recorded T4 results](experiments/external-evaluation/acs-conformance/README.md), changing only a fictional tool definition left the declared subject unchanged. The binding check passed. As expected, it did not detect the external change (`EXPECTED_MISS`). At the resource server, compare the actual operation and parameters with what the user confirmed and the authorization permits. The offline example does not test that step.
+In the [recorded T4 results](https://github.com/suirindo/agent-role-contracts/blob/e84a5a19063bd7bde031dd021da845ec128586a2/experiments/external-evaluation/acs-conformance/README.md), changing only a fictional tool definition left the declared subject unchanged. The binding check passed. As expected, it did not detect the external change (`EXPECTED_MISS`). At the resource server, compare the actual operation and parameters with what the user confirmed and the authorization permits. The offline example does not test that step.
 
 ## Quick Start — three minutes
 
@@ -60,7 +60,7 @@ node agent-role-contracts/experiments/git-diff-demo/run.mjs
 | A: `src/greet.mjs` | PASS | PASS |
 | B: A + `config/release.json` | PASS | `config/release.json`: FAIL `TASK_WRITE_SCOPE_OUTSIDE_AUTHORITY` |
 
-The demo lists the paths from Git; ARC does not read Git or block writes. See the [full output, limits and error table](experiments/git-diff-demo/README.md).
+The demo lists the paths from Git; ARC does not read Git or block writes. See the [full output, limits and error table](https://github.com/suirindo/agent-role-contracts/blob/e84a5a19063bd7bde031dd021da845ec128586a2/experiments/git-diff-demo/README.md).
 
 If you have a case like this from your own workflow, add one synthetic, reproducible example to [ARC Failure Lab #1 (#134)](https://github.com/suirindo/agent-role-contracts/issues/134), including cases ARC cannot detect.
 
@@ -133,7 +133,7 @@ This project does not turn a declaration PASS into runtime authority. Identity, 
 - [Change a task scope and check it yourself](docs/QUICKSTART.md).
 - [Evaluate one real workflow](docs/EVALUATE-WORKFLOW.md) without treating a declaration PASS as runtime authority.
 - [Reproduce five concrete failure cases](docs/FAILURE-CASES.md), including scope drift, declared self-review and stale subject binding.
-- [Re-check a task when another agent takes over](docs/AGENT-SWITCH-REVALIDATION.md), and require a checkable handoff at every stop with the [stop gate](experiments/stop-gate/README.md) (source-only experiment).
+- [Re-check a task when another agent takes over](docs/AGENT-SWITCH-REVALIDATION.md), and require a checkable handoff at every stop with the [stop gate](https://github.com/suirindo/agent-role-contracts/blob/e84a5a19063bd7bde031dd021da845ec128586a2/experiments/stop-gate/README.md) (source-only experiment).
 - [Share real-workflow feedback](https://github.com/suirindo/agent-role-contracts/issues/new?template=workflow-feedback.yml), including cases where your existing controls are already enough.
 - [Explore coordination and handoffs](#full-three-role-example).
 - [Read the architecture and extraction boundary](docs/COMPATIBILITY.md).
@@ -153,7 +153,7 @@ The video shows the core preflight flow: declare **role**, **permissions**, and 
 - [Try the three-minute quick start](#quick-start--three-minutes)
 - [Read the v1.0.1 stable release](https://github.com/suirindo/agent-role-contracts/releases/tag/v1.0.1)
 - [Evaluate one real workflow](docs/EVALUATE-WORKFLOW.md)
-- [Run the pinned v1.0.0 external evaluation kit](experiments/external-evaluation/README.md)
+- [Run the pinned v1.0.0 external evaluation kit](https://github.com/suirindo/agent-role-contracts/blob/e84a5a19063bd7bde031dd021da845ec128586a2/experiments/external-evaluation/README.md)
 
 **One-minute developer question (no installation):** Which mismatch has affected your coding-agent workflow? **A** — a task requests files outside declared scope; **B** — a review or approval is bound to a stale task; **C** — implementer and reviewer resolve to the same declared role; **D** — existing CI/runtime controls already handle these cases. [Reply with A/B/C/D + one real example in issue #37](https://github.com/suirindo/agent-role-contracts/issues/37). Negative findings are welcome. Omit secrets, private paths, and customer data.
 
