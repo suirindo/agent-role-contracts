@@ -32,6 +32,8 @@ The published stable package is `@netsujo/agent-role-contracts@1.0.1`, requires 
 | `@netsujo/agent-role-contracts/adapters/filesystem-write` | `./src/filesystem-write-adapter.mjs` | `validateFilesystemWriteMapping` |
 | `@netsujo/agent-role-contracts/schemas/*` | `./schemas/*` | the schema files listed below |
 
+**Release-candidate difference (`1.1.0-rc.0`, source-only, as of 2026-12-21).** The table above is the stable `1.0.1` contract and is unchanged. The `1.1.0-rc.0` candidate additionally exports `validateTaskRecovery` from the root and `./core` entries, and adds the opt-in `@netsujo/agent-role-contracts/runtime/recovery` subpath (`./src/runtime-recovery.mjs`) with seven functions: `parsePlan`, `createDispatchPlan`, `generateWitness`, `signEvidence`, `assessEvidence`, `openPeer`, `newNonce`. These exist only in the source tree: `1.1.0-rc.0` is not published to npm as of 2026-12-21, and the `next` dist-tag pointed to `0.5.0-alpha.1` when checked that day. To try the candidate, use a locally packed tarball (`npm pack`) rather than `npm install` from the registry. Stable `1.0.x` and `latest` are unchanged.
+
 Every core and finance export on the root facade is the identical JavaScript value exported by its explicit subpath. The filesystem adapter is intentionally not exported from root or `/core`.
 
 Physical package contents extend beyond this public API. The `1.0.0` tarball ships `src/crewai-adapter.mjs` and the seven files under `examples/crewai-adapter-spike/` as an unexported experiment. These eight additions to the archived `0.5.0` file inventory are excluded from the 1.x compatibility commitment. There is no supported CrewAI package subpath or CLI command; importing an internal file by its disk path does not make it public API.

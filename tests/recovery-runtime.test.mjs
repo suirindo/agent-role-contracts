@@ -612,3 +612,26 @@ sq('existing store deleted between claim and open: SQLite creates an empty file,
   assert.equal(statSync(path).size,0); // the unavoidable empty file: not used, not deleted
   await assert.rejects(openPeer({path,id:'X',scope:'scope-1'}),/./); // an empty store never opens as a peer
 });
+sq('openPeer rejects non-string ids, scopes and non-boolean init with PEER_INPUT before creating anything',async()=>{
+  const d=mkdtempSync(join(dir,'v'));let converted=0;
+  const sneaky={toString(){converted++;return 'A';},valueOf(){converted++;return 'A';}};
+  const bad=[['number id',{id:1,scope:'scope-1'}],['number scope',{id:'A',scope:1}],
+    ['undefined id',{id:undefined,scope:'scope-1'}],['undefined scope',{id:'A',scope:undefined}],
+    ['array id',{id:['A'],scope:'scope-1'}],['array scope',{id:'A',scope:['scope-1']}],
+    ['object id',{id:sneaky,scope:'scope-1'}],['object scope',{id:'A',scope:sneaky}],
+    ['string init',{id:'A',scope:'scope-1',init:'true'}],['number init',{id:'A',scope:'scope-1',init:1}],
+    ['null init',{id:'A',scope:'scope-1',init:null}],['object init',{id:'A',scope:'scope-1',init:{}}],
+    ['array init',{id:'A',scope:'scope-1',init:[true]}]];
+  let n=0;
+  for(const [name,o] of bad){
+    const path=join(d,`bad${n++}.db`);
+    await assert.rejects(openPeerRaw({path,...o}),/PEER_INPUT/,name);
+    assert.equal(existsSync(path),false,name+': no file created');
+  }
+  assert.equal(converted,0,'no implicit conversion of id or scope');
+  assert.deepEqual(readdirSync(d),[]);
+  // an omitted init still means false: a missing store is not created
+  const missing=join(d,'missing.db');
+  await assert.rejects(openPeerRaw({path:missing,id:'A',scope:'scope-1'}),/PEER_STORE_MISSING/);
+  assert.equal(existsSync(missing),false);
+});

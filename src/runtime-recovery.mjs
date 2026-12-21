@@ -276,9 +276,14 @@ function stillSame(path, st) {
  * that is reverted before the check cannot be excluded without a file-descriptor based SQLite API.
  * On Windows no POSIX mode or owner check is possible: restrict the directory with host ACLs.
  * After init the host calls pin() exactly once to fix the ring and the settlement key.
+ * Restoring an older copy of the store is forbidden: it revives spent send rights and ballots, so a send that
+ * already happened could be sent again (see docs/RECOVERY-RUNTIME.md).
+ * Input: path, id and scope must be strings and init a boolean (default false); anything else, including values
+ * that would only be implicitly converted, is rejected with PEER_INPUT before any file is touched.
  */
 export async function openPeer({ path, id, scope, init = false, ...rest }) {
-  if (typeof path !== 'string' || !ID.test(id) || !ID.test(scope) || Object.keys(rest).length) throw new Error('PEER_INPUT');
+  if (typeof path !== 'string' || typeof id !== 'string' || typeof scope !== 'string' || typeof init !== 'boolean'
+    || !ID.test(id) || !ID.test(scope) || Object.keys(rest).length) throw new Error('PEER_INPUT');
   const Database = await loadSqlite();
   if (!Database) throw new Error('SQLITE_UNAVAILABLE');
   guardDirectory(path);

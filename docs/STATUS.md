@@ -33,6 +33,40 @@ means nobody measured it; it is not zero. `SELF_REPORTED` means the reporter ran
 | Joint ERP pilot for T4 tool-definition drift (C0–C3) | Not run. Test Contract V0.3.4 (`1c2d5906`) is a final freeze candidate: `NOT_FROZEN`, `LAB_NOT_AUTHORIZED`, `ERP_NOT_RUN`. Rights & Permissions V0.1 is `NON_OPERATIVE`. ARC-side Annex D inputs are kept byte-exact in `experiments/external-evaluation/t4-f1-inputs/` | 2026-11-13 | [#117](https://github.com/suirindo/agent-role-contracts/issues/117) |
 | Track C behavioural-fidelity research | No date; gated on an accepted real Controller task | 2026-10-28 | [#47](https://github.com/suirindo/agent-role-contracts/issues/47) |
 
+## Scope decisions behind the 2026-12-21 rows
+
+Three rows above cite the 2026-12-21 scope decisions: the runtime-enforcement counter, the product decision and the feature-expansion gate. This section quotes the two decisions as posted on issue #47, unmodified, so the rows can be read without following a link. It adds no decision of its own.
+
+Order of events. The 2026-11-13 decision (narrow scope, feature expansion paused) stays approved and unchanged. The first 2026-12-21 comment (05:11:36Z) made one exception, limited to evaluating the `validateTaskRecovery` offline declaration check in `1.1.0-rc.0`. The second (09:29:55Z) extends that same exception, for the same single-operation use case only, to opt-in execution control and distributed recovery. The older, narrower wording is therefore superseded only to that extent. Stable 1.0.x stays maintenance-only, npm `latest` and the T4 inputs and pins are unchanged, and neither comment grants publication authority.
+
+Author: suirindo
+Posted: 2026-12-21T05:11:36Z
+URL: https://github.com/suirindo/agent-role-contracts/issues/47#issuecomment-7902295134
+
+```text
+### 2026-12-21 · Limited scope decision for recovery declarations
+
+We are making one exception to the [November scope decision](https://github.com/suirindo/agent-role-contracts/issues/47#issuecomment-6840445357). We will evaluate `validateTaskRecovery` as an offline declaration check in **1.1.0-rc.0**, targeting the npm **next** channel. The check compares the approved operation, reported effects, compensation and renewed approval. It does not authorize execution, perform a rollback or guarantee delivery.
+
+The 1.0.x maintenance policy and `latest` remain unchanged. This decision does not change the T4 inputs, pins, scope or permissions. All other feature expansion stays paused.
+
+This is a scope decision only. No release is being announced. The external adoption and human measurement criteria remain open.
+
+**日本語**　今回の例外は復旧宣言の照合APIに限定します。対象は1.1.0-rc.0（next）で、1.0.x、latest、T4の固定条件は維持します。公開完了や実務採用を示すものではありません。
+```
+
+Author: suirindo
+Posted: 2026-12-21T09:29:55Z
+URL: https://github.com/suirindo/agent-role-contracts/issues/47#issuecomment-7907678225
+
+```text
+### Scope update for the 1.1.0 preview
+
+The approved exception for #149 now includes opt-in execution control and distributed recovery for the same single-operation use case. We will keep the offline validator separate, test competing claims, interrupted delivery and independent reconciliation, and withhold resends when evidence is insufficient. This is not a general exactly-once guarantee. The previous candidate is on hold pending integrated verification.
+
+The 1.0.x line, npm `latest`, T4 inputs and pins remain unchanged. All other expansion remains paused. No publication is authorized by this note.
+```
+
 ## How to update
 
 Change the value, set **As of** to the date you confirmed it, and link the comment or run you read it from. Do not raise a
