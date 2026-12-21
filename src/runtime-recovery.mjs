@@ -195,7 +195,14 @@ export function assessEvidence({ old, successor, sender, settlement, pins, now }
   }
   if (a.closed !== true || typeof a.consumed !== 'boolean' || !RIGHT_STATES.includes(a.right_state) ||
       a.consumed !== (a.right_state !== 'closed')) return ev(['sender_closed_and_consumption_known']);
-  if (a.right_state === 'attempting') return hold('SEND_IN_FLIGHT', { missing: ['send_settled'], right_state: 'attempting', ...none });
+  if (a.right_state === 'attempting') {
+    // The right stays 'attempting' (it is never rewritten). The only way past it is the pinned settlement
+    // witness's signed statement that the old send process is stopped AND the old send path is irreversibly
+    // fenced, on top of sealed and drained. Whether that is really true is the independent witness's duty.
+    const gap = [b.closed !== true && 'settlement_sealed', b.drained !== true && 'old_path_drained',
+      b.sender_stopped !== true && 'sender_stopped', b.fenced !== true && 'sender_path_fenced'].filter(Boolean);
+    if (gap.length) return hold('SEND_IN_FLIGHT', { missing: ['send_settled', ...gap], right_state: 'attempting', ...none });
+  }
   if (b.closed !== true) return ev(['settlement_sealed']);
   if (b.drained !== true) return ev(['old_path_drained']);
   if (!Array.isArray(b.found) || b.found.some(x => typeof x !== 'string' || !DIGEST.test(x))) return ev(['settlement_found_list']);

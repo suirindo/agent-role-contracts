@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync,rmSync} from 'node:fs';
+import {mkdtempSync,rmSync,existsSync,writeFileSync,readdirSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
@@ -8,6 +8,9 @@ import {bundle,start,propose,observe,A} from './recovery-fixture.mjs';
 import {assessEvidence,createDispatchPlan,generateWitness,newNonce,openPeer,parsePlan,signEvidence} from '@netsujo/agent-role-contracts/runtime/recovery';
 import * as core from '@netsujo/agent-role-contracts/core';
 
+const HAS_SQLITE=await import('node:sqlite').then(()=>true,()=>false);
+// Tests that open a real peer need node:sqlite. Without it they are explicitly skipped, never silently passed.
+const sq=(name,fn)=>HAS_SQLITE?test(name,fn):test(name,{skip:'node:sqlite unavailable on this Node build'},fn);
 const dg=t=>'sha256:'+createHash('sha256').update(t).digest('hex');
 const PAYLOAD='synthetic-payload-1';
 const withPayload=p=>(task,action)=>{action.parameters.payload_digest=dg(p);};
@@ -45,7 +48,7 @@ test('payload must be bound to the approved action; PLAN_READY has its own next 
   const bad=await createDispatchPlan({...declared(x),payload:PAYLOAD,scope:'scope-1',owner:'A',nonce:newNonce(),authority_ref:'a'});
   assert.equal(bad.reason,'PAYLOAD_MISMATCH');
 });
-test('happy path sends once; duplicate and restart cannot send again; pin survives restart',async()=>{
+sq('happy path sends once; duplicate and restart cannot send again; pin survives restart',async()=>{
   const P=await peers();const {x,r}=await plan1('op-h');const s=sender();
   const args={plan:r.plan,declared:declared(x),payload:PAYLOAD,grant:grant(P,r.plan),authority:approve('auth-1'),transport:s.transport};
   const a=await P.A.sendOnce(args);assert.equal(a.state,'SENT');assert.equal(a.exactly_once_claimed,false);assert.equal(s.calls.length,1);
@@ -55,18 +58,18 @@ test('happy path sends once; duplicate and restart cannot send again; pin surviv
   const again=await openPeer({path:join(P.d,'A.db'),id:'A',scope:'scope-1'});
   assert.equal((await again.sendOnce(args)).reason,'RIGHT_UNAVAILABLE');assert.equal(s.calls.length,1);
 });
-test('concurrent sends on one peer: exactly one transport call',async()=>{
+sq('concurrent sends on one peer: exactly one transport call',async()=>{
   const P=await peers();const {x,r}=await plan1('op-race');const s=sender();
   const args={plan:r.plan,declared:declared(x),payload:PAYLOAD,grant:grant(P,r.plan),authority:approve('auth-1'),transport:async(p,m)=>{await new Promise(z=>setTimeout(z,20));s.calls.push(1);}};
   const res=await Promise.all([1,2,3,4].map(()=>P.A.sendOnce(args)));
   assert.equal(res.filter(v=>v.state==='SENT').length,1);assert.equal(s.calls.length,1);
 });
-test('another owner is refused',async()=>{
+sq('another owner is refused',async()=>{
   const P=await peers();const {x,r}=await plan1('op-own');const s=sender();
   const res=await P.B.sendOnce({plan:r.plan,declared:declared(x),payload:PAYLOAD,grant:grant(P,r.plan),authority:approve('auth-1'),transport:s.transport});
   assert.equal(res.reason,'OWNER_MISMATCH');assert.equal(s.calls.length,0);
 });
-test('negative: payload, quorum, authority/plan_digest binding, tampered plan, forged ballot',async()=>{
+sq('negative: payload, quorum, authority/plan_digest binding, tampered plan, forged ballot',async()=>{
   const P=await peers();const {x,r}=await plan1('op-neg');const s=sender();
   const base={plan:r.plan,declared:declared(x),payload:PAYLOAD,authority:approve('auth-1'),transport:s.transport};
   const g=grant(P,r.plan);
@@ -85,7 +88,7 @@ test('negative: payload, quorum, authority/plan_digest binding, tampered plan, f
   assert.equal(s.calls.length,0);
   assert.equal((await P.A.sendOnce({...base,grant:g})).state,'SENT');
 });
-test('a hand-written plan is not bound to the declared G1 and approval',async()=>{
+sq('a hand-written plan is not bound to the declared G1 and approval',async()=>{
   const s=sender();
   const base={payload:PAYLOAD,authority:approve('auth-1'),transport:s.transport};
   const sorted=o=>JSON.stringify(Object.fromEntries(Object.entries(o).sort(([a],[b])=>a<b?-1:1)));
@@ -99,13 +102,13 @@ test('a hand-written plan is not bound to the declared G1 and approval',async()=
     assert.equal((await P.A.sendOnce({...base,plan:r.plan,grant:grant(P,r.plan)})).reason,'PLAN_UNBOUND');}
   assert.equal(s.calls.length,0);
 });
-test('ballots are bound to the plan and one choice per voter per generation',async()=>{
+sq('ballots are bound to the plan and one choice per voter per generation',async()=>{
   const P=await peers();const {r:r1}=await plan1('op-vote');const {r:r2}=await plan1('op-vote');
   assert.notEqual(r1.plan,r2.plan);
   assert.equal(P.B.voteSend(r1.plan).ok,true);
   assert.equal(P.B.voteSend(r2.plan).reason,'CONFLICTING_CHOICE');
 });
-test('pin: once, conflicts refused, own key must match, settlement independent',async()=>{
+sq('pin: once, conflicts refused, own key must match, settlement independent',async()=>{
   const P=await peers();
   const other=generateWitness();
   assert.equal(P.A.pin({ring:P.ring,settlement:P.settlement.publicKey}).ok,true);
@@ -120,7 +123,7 @@ test('pin: once, conflicts refused, own key must match, settlement independent',
   const re=await openPeer({path:join(fresh.d,'A.db'),id:'A',scope:'scope-1'});
   assert.equal(re.pin({ring:fresh.ring,settlement:other.publicKey}).reason,'PIN_CONFLICT');
 });
-test('missing pin or recreated same-name store cannot send even with replayed legitimate ballots',async()=>{
+sq('missing pin or recreated same-name store cannot send even with replayed legitimate ballots',async()=>{
   const P=await peers();const {x,r}=await plan1('op-pin');const s=sender();
   const g=grant(P,r.plan);
   const d2=mkdtempSync(join(dir,'q'));
@@ -135,7 +138,7 @@ test('missing pin or recreated same-name store cannot send even with replayed le
   assert.equal(s.calls.length,0);
   await assert.rejects(openPeer({path:join(P.d,'A.db'),id:'A',scope:'scope-1',witnesses:{}}),/PEER_INPUT/);
 });
-test('per-operation overrides of anchors or time are rejected',async()=>{
+sq('per-operation overrides of anchors or time are rejected',async()=>{
   const P=await peers();const {x,r}=await plan1('op-ovr');const s=sender();
   const base={plan:r.plan,declared:declared(x),payload:PAYLOAD,grant:grant(P,r.plan),authority:approve('auth-1'),transport:s.transport};
   for(const k of ['ring','witnesses','pins','now']){
@@ -144,14 +147,14 @@ test('per-operation overrides of anchors or time are rejected',async()=>{
   assert.equal((await P.A.sendOnce({...base,bogus:1})).reason,'ARG_REJECTED');
   assert.equal(s.calls.length,0);
 });
-test('transport failure leaves an unknown, never a resend',async()=>{
+sq('transport failure leaves an unknown, never a resend',async()=>{
   const P=await peers();const {x,r}=await plan1('op-unk');let calls=0;
   const args={plan:r.plan,declared:declared(x),payload:PAYLOAD,grant:grant(P,r.plan),authority:approve('auth-1'),transport:async()=>{calls++;throw new Error('net');}};
   const a=await P.A.sendOnce(args);assert.equal(a.state,'SEND_UNKNOWN');assert.equal(a.resend_allowed,false);
   assert.equal((await P.A.sendOnce(args)).reason,'RIGHT_UNAVAILABLE');assert.equal(calls,1);
   assert.equal(JSON.stringify(a).includes(PAYLOAD),false);
 });
-test('missing store is not recreated; wrong identity refused',async()=>{
+sq('missing store is not recreated; wrong identity refused',async()=>{
   const P=await peers();
   await assert.rejects(openPeer({path:join(P.d,'nope.db'),id:'A',scope:'scope-1'}),/PEER_STORE_MISSING/);
   await assert.rejects(openPeer({path:join(P.d,'A.db'),id:'B',scope:'scope-1'}),/PEER_IDENTITY/);
@@ -159,10 +162,10 @@ test('missing store is not recreated; wrong identity refused',async()=>{
 });
 
 // ---- takeover: the real flow apply -> send -> aborted -> retry -> generation 2
-async function world(P,op,{lost=true,gate=null}={}){
+async function world(P,op,{lost=true,gate=null,seen=null}={}){
   const {x,r:r1}=await plan1(op);
   const g1=grant(P,r1.plan);
-  const sending=P.A.sendOnce({plan:r1.plan,declared:declared(x),payload:PAYLOAD,grant:g1,authority:approve('auth-1'),transport:async()=>{if(gate)await gate;if(lost)throw new Error('lost');}});
+  const sending=P.A.sendOnce({plan:r1.plan,declared:declared(x),payload:PAYLOAD,grant:g1,authority:approve('auth-1'),transport:async()=>{if(seen)seen.push(1);if(gate)await gate;if(lost)throw new Error('lost');}});
   const res=gate?null:await sending;
   observe(x,[],'aborted');
   await propose(x,'retry',A,withPayload(PAYLOAD));
@@ -171,17 +174,17 @@ async function world(P,op,{lost=true,gate=null}={}){
   const r2=await mk();
   return {x,r1,r2,g1,res,sending,mk,d2:g1Declared};
 }
-function evidenceFor(P,r1,r2,{found=[],closed=true,drained=true,expires=100,nonce}={}){
+function evidenceFor(P,r1,r2,{found=[],closed=true,drained=true,expires=100,nonce,extra={}}={}){
   const old=parsePlan(r1.plan);
   const body={scope:old.plan.scope,operation_id:old.plan.operation_id,generation:1,plan_digest:old.digest,payload_digest:old.plan.payload_digest,nonce:nonce??parsePlan(r2).plan.nonce,expires_at:expires};
   return {sender:P.A.attestSender({plan:r1.plan,nonce:body.nonce,expires_at:expires}),
-    settlement:signEvidence(P.settlement.privateKey,{role:'settlement',...body,closed,drained,found})};
+    settlement:signEvidence(P.settlement.privateKey,{role:'settlement',...body,closed,drained,found,...extra})};
 }
 const pinsOf=P=>({ring:P.ring,settlement:P.settlement.publicKey});
 const assess=(P,w,ev,now=10)=>assessEvidence({old:w.r1.plan,successor:w.r2.plan,sender:ev.sender,settlement:ev.settlement,pins:pinsOf(P),now});
 const closeAll=(P,w,ev,ids=['A','B'])=>ids.map(i=>P[i].voteClose({old:w.r1.plan,successor:w.r2.plan,sender:ev.sender,settlement:ev.settlement,clock:clock()}));
 
-test('takeover real flow: confirmed aborted + re-approval sends generation 2 exactly once',async()=>{
+sq('takeover real flow: confirmed aborted + re-approval sends generation 2 exactly once',async()=>{
   const P=await peers();const w=await world(P,'op-t');
   assert.equal(w.r2.state,'PLAN_READY');assert.equal(parsePlan(w.r2.plan).plan.generation,2);
   const ev=evidenceFor(P,w.r1,w.r2.plan);
@@ -199,7 +202,7 @@ test('takeover real flow: confirmed aborted + re-approval sends generation 2 exa
   assert.equal(s.calls.length,1);
 });
 
-test('assess: strict evidence (drained, sealed, wrong signer, expiry, nonce, types, in-flight)',async()=>{
+sq('assess: strict evidence (drained, sealed, wrong signer, expiry, nonce, types, in-flight)',async()=>{
   const P=await peers();const w=await world(P,'op-ev');
   const ev=evidenceFor(P,w.r1,w.r2.plan);
   assert.equal(assess(P,w,ev).assessed,'REISSUE');
@@ -218,7 +221,7 @@ test('assess: strict evidence (drained, sealed, wrong signer, expiry, nonce, typ
   assert.equal(assess(P,w,e({found:['x']})).state,'HOLD');
 });
 
-test('assess outcomes: found, wrong effect, conflict, delivered-but-absent; no resend ever',async()=>{
+sq('assess outcomes: found, wrong effect, conflict, delivered-but-absent; no resend ever',async()=>{
   const P=await peers();const w=await world(P,'op-out');const pd=parsePlan(w.r1.plan).plan.payload_digest;
   const run=found=>assess(P,w,evidenceFor(P,w.r1,w.r2.plan,{found}));
   assert.equal(run([pd]).state,'NO_RESEND');
@@ -235,7 +238,7 @@ test('assess outcomes: found, wrong effect, conflict, delivered-but-absent; no r
   const e2=evidenceFor(P2,w2.r1,w2.r2.plan);
   assert.equal(assess(P2,w2,e2).state,'HOLD');assert.equal(assess(P2,w2,e2).reason,'EVIDENCE_CONFLICT');
 });
-test('in-flight send: attest reports attempting; closure holds; the right is not erased',async()=>{
+sq('in-flight send: attest reports attempting; closure holds; the right is not erased',async()=>{
   const P=await peers();let open;const gate=new Promise(z=>{open=z;});
   const w=await world(P,'op-fl',{gate});
   await new Promise(z=>setTimeout(z,30));
@@ -246,7 +249,7 @@ test('in-flight send: attest reports attempting; closure holds; the right is not
   open();const done=await w.sending;assert.equal(done.state,'SEND_UNKNOWN');
   const after=evidenceFor(P,w.r1,w.r2.plan);assert.match(after.sender.payload,/"right_state":"unknown"/);
 });
-test('attest before the owner sends tombstones the generation: late send refused',async()=>{
+sq('attest before the owner sends tombstones the generation: late send refused',async()=>{
   const P=await peers();const {x,r}=await plan1('op-tomb');const s=sender();
   const att=P.A.attestSender({plan:r.plan,nonce:newNonce(),expires_at:100});
   assert.match(att.payload,/"right_state":"closed"/);assert.match(att.payload,/"consumed":false/);
@@ -256,7 +259,7 @@ test('attest before the owner sends tombstones the generation: late send refused
   assert.equal(P.A.attestSender({plan:r.plan,nonce:newNonce(),expires_at:1.5}),null);
   assert.equal(P.B.attestSender({plan:r.plan,nonce:newNonce(),expires_at:5}),null);
 });
-test('SEND vs CLOSE: both orders conflict; owner own CLOSE blocks its send; split close and digest mismatch',async()=>{
+sq('SEND vs CLOSE: both orders conflict; owner own CLOSE blocks its send; split close and digest mismatch',async()=>{
   const P=await peers();const w=await world(P,'op-sc');const ev=evidenceFor(P,w.r1,w.r2.plan);
   // voter C voted SEND for a different generation-1 plan digest: it cannot close the real one
   const other=await plan1('op-sc');
@@ -273,7 +276,7 @@ test('SEND vs CLOSE: both orders conflict; owner own CLOSE blocks its send; spli
   const res=await P.A.sendOnce({plan:w.r1.plan,declared:w.d2,payload:PAYLOAD,grant:w.g1,authority:approve('auth-1'),transport:s.transport});
   assert.notEqual(res.state,'SENT');assert.equal(s.calls.length,0);
 });
-test('generation 2 link: reused authority/nonce, wrong target/payload/prior ref, wrong head grant are refused with reasons',async()=>{
+sq('generation 2 link: reused authority/nonce, wrong target/payload/prior ref, wrong head grant are refused with reasons',async()=>{
   const P=await peers();const w=await world(P,'op-link');
   const bad=async(args,reason)=>{const r=await w.mk(...args);assert.equal(r.state,'HOLD');assert.equal(r.reason,'PLAN_LINK');assert.ok(r.link_failures.includes(reason),JSON.stringify(r.link_failures));assert.equal(r.send_right,'UNCHANGED');assert.match(r.next_action,/Rebuild generation 2/);};
   const old=parsePlan(w.r1.plan).plan;
@@ -294,7 +297,7 @@ test('generation 2 link: reused authority/nonce, wrong target/payload/prior ref,
   const v=assessEvidence({old:w.r1.plan,successor:hand,sender:ev.sender,settlement:ev.settlement,pins:pinsOf(P),now:10});
   assert.equal(v.reason,'PLAN_LINK');assert.ok(v.link_failures.includes('target'));
 });
-test('expiry is re-checked after the authority callback returns; evidence must include drained',async()=>{
+sq('expiry is re-checked after the authority callback returns; evidence must include drained',async()=>{
   const P=await peers();const w=await world(P,'op-exp');
   const ev=evidenceFor(P,w.r1,w.r2.plan,{expires:50});
   const close=closeAll(P,w,ev);assert.ok(close.every(c=>c.ok));
@@ -308,7 +311,7 @@ test('expiry is re-checked after the authority callback returns; evidence must i
   assert.equal((await P.B.sendOnce({...args,clock:undefined,authority:approve('auth-2')})).reason,'EVIDENCE');
   t=10;const ok=await P.B.sendOnce({...args,authority:approve('auth-2')});assert.equal(ok.state,'SENT');
 });
-test('generation 2 refused without drained evidence, fence, or with the old plan unlinked',async()=>{
+sq('generation 2 refused without drained evidence, fence, or with the old plan unlinked',async()=>{
   const P=await peers();const w=await world(P,'op-nd');
   const ev=evidenceFor(P,w.r1,w.r2.plan,{drained:false});
   assert.equal(closeAll(P,w,ev)[0].ok,false);
@@ -321,7 +324,7 @@ test('generation 2 refused without drained evidence, fence, or with the old plan
   assert.equal((await P.B.sendOnce({...base,fence:close.map(c=>c.ballot),evidence:good,old:null})).state,'HOLD');
   assert.equal(s.calls.length,0);
 });
-test('next_action is present and resend_allowed is false on every result',async()=>{
+sq('next_action is present and resend_allowed is false on every result',async()=>{
   const P=await peers();const w=await world(P,'op-na');
   const ev=evidenceFor(P,w.r1,w.r2.plan);
   for(const r of [w.r2,assess(P,w,ev),assess(P,w,ev,999),P.A.voteSend('x'),closeAll(P,w,ev,['A'])[0],P.A.pin({ring:{},settlement:''})]){
@@ -329,4 +332,102 @@ test('next_action is present and resend_allowed is false on every result',async(
   }
   assert.notEqual(assess(P,w,ev).next_action,'Hold. Obtain current independent evidence. There is no forced release.');
   assert.match(w.r2.next_action,/not permission/);
+});
+
+// ---- no node:sqlite: the real openPeer must refuse, create nothing and send nothing
+if(!HAS_SQLITE){
+  test('without node:sqlite the real openPeer always throws SQLITE_UNAVAILABLE, creates no file, sends nothing',async()=>{
+    const d=mkdtempSync(join(dir,'n'));const path=join(d,'A.db');
+    await assert.rejects(openPeer({path,id:'A',scope:'scope-1',init:true}),/SQLITE_UNAVAILABLE/);
+    assert.equal(existsSync(path),false);
+    writeFileSync(path,'');
+    await assert.rejects(openPeer({path,id:'A',scope:'scope-1'}),/SQLITE_UNAVAILABLE/);
+    assert.equal(readdirSync(d).length,1);
+    // the pure planner still works and sends nothing
+    const {r}=await plan1('op-nosql');assert.equal(r.state,'PLAN_READY');assert.equal(r.execution_authorized,false);
+  });
+}
+
+// ---- dead sender: the right stays 'attempting'; only independent stopped+fenced evidence releases it
+const STOP={sender_stopped:true,fenced:true};
+// The old owner process dies (store closed, never completes) and restarts on the same store.
+async function restartOwner(P){P.A.close();P.A=await openPeer({path:join(P.d,'A.db'),id:'A',scope:'scope-1'});}
+const hang=()=>new Promise(()=>{});
+sq('dead sender, HTTP already received: stopped+fenced evidence gives NO_RESEND, successor sends 0, effect stays 1',async()=>{
+  const P=await peers();const seen=[];const w=await world(P,'op-d1',{gate:hang(),seen});
+  await new Promise(z=>setTimeout(z,30));assert.equal(seen.length,1);
+  await restartOwner(P);
+  const pd=parsePlan(w.r1.plan).plan.payload_digest;
+  const ev=evidenceFor(P,w.r1,w.r2.plan,{found:[pd],extra:STOP});
+  assert.match(ev.sender.payload,/"right_state":"attempting"/);
+  const v=assess(P,w,ev);assert.equal(v.state,'NO_RESEND');assert.equal(v.reason,'ALREADY_EFFECTIVE');assert.equal(v.resend_allowed,false);
+  const s=sender();
+  const close=closeAll(P,w,ev);assert.ok(close.every(c=>!c.ok));
+  const res=await P.B.sendOnce({plan:w.r2.plan,declared:w.d2,payload:PAYLOAD,grant:['B','C'].map(i=>P[i].voteSend(w.r2.plan).ballot),old:w.r1.plan,evidence:ev,authority:approve('auth-2'),transport:s.transport,clock:clock()});
+  assert.notEqual(res.state,'SENT');assert.equal(s.calls.length,0);
+  // the attempting right was never rewritten
+  assert.match(P.A.attestSender({plan:w.r1.plan,nonce:newNonce(),expires_at:100}).payload,/"right_state":"attempting"/);
+});
+sq('dead sender, died right after consuming the right: stopped+fenced evidence reissues, final effect exactly once',async()=>{
+  const P=await peers();const seen=[];const w=await world(P,'op-d2',{gate:hang(),seen});
+  await new Promise(z=>setTimeout(z,30));
+  await restartOwner(P);
+  const ev=evidenceFor(P,w.r1,w.r2.plan,{found:[],extra:STOP});
+  assert.match(ev.sender.payload,/"right_state":"attempting"/);
+  const v=assess(P,w,ev);assert.equal(v.state,'REISSUE_CONFIRMED');assert.equal(v.resend_allowed,false);
+  const close=closeAll(P,w,ev);assert.ok(close.every(c=>c.ok),JSON.stringify(close));
+  const s=sender();
+  const args={plan:w.r2.plan,declared:w.d2,payload:PAYLOAD,grant:['A','B'].map(i=>P[i].voteSend(w.r2.plan).ballot),fence:close.map(c=>c.ballot),old:w.r1.plan,evidence:ev,authority:approve('auth-2'),transport:s.transport,clock:clock()};
+  assert.equal((await P.B.sendOnce({...args,authority:approve('wrong')})).reason,'AUTHORITY');
+  assert.equal((await P.B.sendOnce({...args,fence:[close[0].ballot]})).reason,'FENCE_QUORUM');
+  assert.equal((await P.B.sendOnce(args)).state,'SENT');
+  assert.equal((await P.B.sendOnce(args)).reason,'RIGHT_UNAVAILABLE');
+  assert.equal(s.calls.length,1);
+  // the old generation can never send again
+  assert.equal((await P.A.sendOnce({plan:w.r1.plan,declared:w.d2,payload:PAYLOAD,grant:w.g1,authority:approve('auth-1'),transport:s.transport})).state,'HOLD');
+  assert.equal(s.calls.length,1);
+});
+sq('attempting stays HOLD unless sealed, drained, stopped and fenced are all true, signed, fresh and bound',async()=>{
+  const P=await peers();const w=await world(P,'op-d3',{gate:hang()});
+  await new Promise(z=>setTimeout(z,30));
+  const pd=parsePlan(w.r1.plan).plan.payload_digest;
+  for(const found of [[],[pd]]){
+    const run=(o={})=>evidenceFor(P,w.r1,w.r2.plan,{found,...o});
+    const cases=[
+      [run(),'sender_stopped'],
+      [run({extra:{sender_stopped:true}}),'sender_path_fenced'],
+      [run({extra:{fenced:true}}),'sender_stopped'],
+      [run({extra:{sender_stopped:false,fenced:true}}),'sender_stopped'],
+      [run({extra:{sender_stopped:true,fenced:false}}),'sender_path_fenced'],
+      [run({extra:{sender_stopped:'true',fenced:true}}),'sender_stopped'],
+      [run({extra:{sender_stopped:1,fenced:1}}),'sender_stopped'],
+      [run({drained:false,extra:STOP}),'old_path_drained'],
+      [run({closed:false,extra:STOP}),'settlement_sealed'],
+    ];
+    for(const [ev,miss] of cases){
+      const v=assess(P,w,ev);assert.equal(v.state,'HOLD');assert.equal(v.reason,'SEND_IN_FLIGHT');assert.ok(v.missing.includes(miss),JSON.stringify(v.missing));
+      assert.equal(v.assessed,undefined);assert.equal(closeAll(P,w,ev)[0].ok,false);
+    }
+    // evidence not signed by the pinned settlement key, from another plan, stale nonce or expired: still HOLD
+    const good=run({extra:STOP});
+    assert.notEqual(assess(P,w,good).state,'HOLD');
+    const other=generateWitness();const forged=signEvidence(other.privateKey,{...JSON.parse(good.settlement.payload),role:'settlement'});
+    assert.equal(assess(P,w,{...good,settlement:forged}).state,'HOLD');
+    assert.equal(assess(P,w,{...good,settlement:good.sender}).state,'HOLD');
+    assert.equal(assess(P,w,run({nonce:'e'.repeat(32),extra:STOP})).state,'HOLD');
+    assert.equal(assess(P,w,good,1000).state,'HOLD');
+    assert.equal(assess(P,w,{...good,sender:null}).state,'HOLD');
+  }
+  // sender-signed claims cannot stand in for the settlement witness's
+  const forgedSender=P.A.attestSender({plan:w.r1.plan,nonce:parsePlan(w.r2.plan).plan.nonce,expires_at:100});
+  assert.equal(assess(P,w,{sender:forgedSender,settlement:forgedSender}).state,'HOLD');
+  // a live sender (in flight, no proof) is still HOLD and sendOnce of generation 2 sends nothing
+  const s=sender();const ev=evidenceFor(P,w.r1,w.r2.plan);
+  const res=await P.B.sendOnce({plan:w.r2.plan,declared:w.d2,payload:PAYLOAD,grant:['B','C'].map(i=>P[i].voteSend(w.r2.plan).ballot),old:w.r1.plan,evidence:ev,authority:approve('auth-2'),transport:s.transport,clock:clock()});
+  assert.equal(res.state,'HOLD');assert.equal(s.calls.length,0);
+});
+sq('stopped+fenced does not weaken other cases: delivered-but-absent and several matches stay HOLD',async()=>{
+  const P=await peers();const w=await world(P,'op-d4',{lost:false});const pd=parsePlan(w.r1.plan).plan.payload_digest;
+  assert.equal(assess(P,w,evidenceFor(P,w.r1,w.r2.plan,{extra:STOP})).reason,'EVIDENCE_CONFLICT');
+  assert.equal(assess(P,w,evidenceFor(P,w.r1,w.r2.plan,{found:[pd,pd],extra:STOP})).state,'HOLD');
 });
