@@ -4,7 +4,9 @@ This document is the canonical compatibility commitment for the 1.x line, curren
 
 ## Recovery preview 1.1.0-rc.0
 
-The next channel adds one asynchronous function, [validateTaskRecovery](TASK-RECOVERY.md), with identical exports from the package root and /core. The legacy comparison checks this exact addition before comparing earlier exports and reports. Existing CLI, schema and digest contracts are unchanged. The stable version remains 1.0.1.
+Target version: `1.1.0-rc.0` (npm `next`, a candidate; the stable version remains `1.0.1`). This channel adds one asynchronous function, [validateTaskRecovery](TASK-RECOVERY.md), with identical exports from the package root and /core. It is a declaration check only: recovery is not executed, no approval or freshness is verified, and no compensation is performed. The legacy comparison checks this exact addition before comparing earlier exports and reports. Existing CLI, schema and digest contracts are unchanged.
+
+The candidate also adds one optional Node-only subpath, `@netsujo/agent-role-contracts/runtime/recovery` ([RECOVERY-RUNTIME.md](RECOVERY-RUNTIME.md)). It is not exported from the root or /core, so those export sets are unchanged. It never opens a network connection and loads `node:sqlite` only when a peer store is opened.
 
 ## Migrating from 0.5.0
 

@@ -29,6 +29,9 @@ try {
     import { validateFilesystemWriteMapping } from '@netsujo/agent-role-contracts/adapters/filesystem-write';
     import * as finance from '@netsujo/agent-role-contracts/profiles/onchain-finance';
     import * as legacy from '@netsujo/agent-role-contracts';
+    import * as recoveryRuntime from '@netsujo/agent-role-contracts/runtime/recovery';
+    assert.deepEqual(Object.keys(recoveryRuntime).sort(), ['assessEvidence','createDispatchPlan','generateWitness','newNonce','openPeer','parsePlan','signEvidence']);
+    for (const name of Object.keys(recoveryRuntime)) assert.equal(Object.hasOwn(legacy, name), false);
     const base = new URL('./node_modules/@netsujo/agent-role-contracts/', import.meta.url);
     const read = path => readFileSync(new URL(path, base), 'utf8');
     for (const [key, value] of Object.entries({...core, ...finance})) assert.equal(legacy[key], value);

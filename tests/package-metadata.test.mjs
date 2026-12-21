@@ -46,6 +46,7 @@ test('package subpath mappings and exact export sets remain fixed', () => {
     './core': './src/core.mjs',
     './profiles/onchain-finance': './src/finance-profile.mjs',
     './adapters/filesystem-write': './src/filesystem-write-adapter.mjs',
+    './runtime/recovery': './src/runtime-recovery.mjs',
   });
   const coreNames = ['MAX_INPUT_BYTES', 'VERSION', 'describeTaskAction', 'describeTaskLifecycle', 'explainTask', 'validateBundle', 'validateHandoff', 'validateTaskActionBinding', 'validateTaskLifecycle','validateTaskRecovery'].sort();
   const financeNames = ['describeFinancialIntent', 'validateFinancialExecution', 'validateFinancialIntent', 'validateSafeProposal'].sort();

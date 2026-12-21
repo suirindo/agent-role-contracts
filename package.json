@@ -12,7 +12,8 @@
     "./schemas/*": "./schemas/*",
     "./core": "./src/core.mjs",
     "./profiles/onchain-finance": "./src/finance-profile.mjs",
-    "./adapters/filesystem-write": "./src/filesystem-write-adapter.mjs"
+    "./adapters/filesystem-write": "./src/filesystem-write-adapter.mjs",
+    "./runtime/recovery": "./src/runtime-recovery.mjs"
   },
   "bin": {
     "agent-role-contracts": "./bin/agent-role-contracts.mjs"

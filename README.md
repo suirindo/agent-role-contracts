@@ -1,6 +1,6 @@
 # Agent Role Contracts
 
-**Opt-in preview 1.1.0-rc.0 (npm `next` is planned, not yet published).** From the root of this candidate's source tree, run `node examples/recovery/demo.mjs` to inspect a wrong target. Stable 1.0.x has neither the recovery API nor this demo. Only after publication can you try it in a new, empty project: `npm install --ignore-scripts --save-exact @netsujo/agent-role-contracts@1.1.0-rc.0`, then `node node_modules/@netsujo/agent-role-contracts/examples/recovery/demo.mjs`. [validateTaskRecovery](docs/TASK-RECOVERY.md) checks declarations offline. A valid record can still require compensation. It never authorizes execution. The stable 1.0.1 examples below remain pinned.
+**Opt-in preview 1.1.0-rc.0 (npm `next` is planned, not yet published).** From the root of this candidate's source tree, run `node examples/recovery/demo.mjs` to inspect a wrong target. Stable 1.0.x has neither the recovery API nor this demo. Only after publication can you try it in a new, empty project: `npm install --ignore-scripts --save-exact @netsujo/agent-role-contracts@1.1.0-rc.0`, then `node node_modules/@netsujo/agent-role-contracts/examples/recovery/demo.mjs`. [validateTaskRecovery](docs/TASK-RECOVERY.md) checks declarations offline. A valid record can still require compensation. It never authorizes execution. The stable 1.0.1 examples below remain pinned. An optional embedded [runtime gate](docs/RECOVERY-RUNTIME.md) is available as `@netsujo/agent-role-contracts/runtime/recovery`; it never sends anything itself.
 
 [日本語](README.ja.md)
 

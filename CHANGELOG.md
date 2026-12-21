@@ -3,6 +3,7 @@
 ## 1.1.0-rc.0 — recovery declaration preview (next)
 
 - Add validateTaskRecovery to the root and /core. Existing API shapes, CLI, schema identities and T4 fixtures are unchanged. The optional preview does not grant authority or perform external writes.
+- Add the optional Node-only subpath `./runtime/recovery` (embedded use, no network in ARC, `node:sqlite` loaded lazily, Node >=22.5). It gates one send per generation with 2-of-3 Ed25519 ballots, a durable consume-once right and a host-injected transport and authority. It never resends an existing effect, holds when evidence is missing, and claims no exactly-once delivery. Root, /core, CLI and schemas are unchanged.
 
 ## 1.0.1 — first-run diagnostics and distributed README correction
 

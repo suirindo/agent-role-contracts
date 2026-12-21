@@ -33,7 +33,7 @@ In case B, ARC flags `config/release.json` and reports `TASK_WRITE_SCOPE_OUTSIDE
 
 ## Full output
 
-This is the complete standard output at commit `b42a308d5be59132310cfb782ed828745d7fd3bf`.
+This is the output of the current candidate (`1.1.0-rc.0`), not of the pinned commit. The pinned version above is `1.0.1`.
 
 ```text
 ARC #130 demo: unit tests pass, the scope check still flags the extra file.
