@@ -163,6 +163,7 @@ sq('transport failure leaves an unknown, never a resend',async()=>{
 });
 sq('missing store is not recreated; wrong identity refused',async()=>{
   const P=await peers();
+  P.A.close();
   await assert.rejects(openPeer({path:join(P.d,'nope.db'),id:'A',scope:'scope-1'}),/PEER_STORE_MISSING/);
   await assert.rejects(openPeer({path:join(P.d,'A.db'),id:'B',scope:'scope-1'}),/PEER_IDENTITY/);
   // the failed open released its handle: the file can be renamed away and back
