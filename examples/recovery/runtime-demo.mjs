@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { describeTaskAction } from '@netsujo/agent-role-contracts/core';
-import { createDispatchPlan, newNonce, openPeer } from '@netsujo/agent-role-contracts/runtime/recovery';
+import { createDispatchPlan, generateWitness, newNonce, openPeer } from '@netsujo/agent-role-contracts/runtime/recovery';
 
 const load = name => readFileSync(new URL('../' + name + '.json', import.meta.url), 'utf8');
 const payload = 'synthetic-payload';
@@ -24,10 +24,13 @@ try {
   const peers = {};
   for (const id of ['A', 'B', 'C']) peers[id] = await openPeer({ path: join(dir, id + '.db'), id, scope: 'demo', init: true });
   const ring = Object.fromEntries(Object.values(peers).map(p => [p.id, p.publicKey]));
+  const settlement = generateWitness();
+  for (const id of ['A', 'B', 'C']) if (!peers[id].pin({ ring, settlement: settlement.publicKey }).ok) throw new Error('pin');
+  const declared = { bundle, anchor: JSON.stringify(anchor), history: JSON.stringify(history) };
   const made = await createDispatchPlan({ bundle, anchor: JSON.stringify(anchor), history: JSON.stringify(history), payload, scope: 'demo', owner: 'A', nonce: newNonce(), authority_ref: 'approval-1' });
   const grant = ['A', 'B'].map(i => peers[i].voteSend(made.plan).ballot);
   const out = join(dir, 'sent.log');
-  const args = { plan: made.plan, payload, ring, grant, authority: async () => ({ current: true, authority_ref: 'approval-1' }),
+  const args = { plan: made.plan, declared, payload, grant, authority: async c => ({ current: true, authority_ref: 'approval-1', plan_digest: c.plan_digest }),
     transport: async (body, meta) => appendFileSync(out, meta.idempotency_key + '\n') };
   const first = await peers.A.sendOnce(args), second = await peers.A.sendOnce(args);
   console.log(JSON.stringify({ first: [first.state, first.reason], second: [second.state, second.reason], transport_calls: readFileSync(out, 'utf8').trim().split('\n').length }));
