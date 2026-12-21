@@ -1,6 +1,7 @@
 // Synthetic, single-machine illustration of ./runtime/recovery. Three peers share one temp area here only
 // for the demo. In a real deployment each peer has its own id, key and local disk (see docs/RECOVERY-RUNTIME.md).
 // The "transport" below only appends to a local file: ARC never communicates, the host does.
+import assert from 'node:assert/strict';
 import { mkdtempSync, appendFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -20,18 +21,28 @@ const anchor = { profile: 'recovery/0.1', operation_id, target, submitted: 0, ba
 const history = [{ task, action, binding, phase: 'proposed' }];
 
 const dir = mkdtempSync(join(tmpdir(), 'arc-runtime-demo-'));
+const peers = {};
 try {
-  const peers = {};
   for (const id of ['A', 'B', 'C']) peers[id] = await openPeer({ path: join(dir, id + '.db'), id, scope: 'demo', init: true });
   const ring = Object.fromEntries(Object.values(peers).map(p => [p.id, p.publicKey]));
   const settlement = generateWitness();
-  for (const id of ['A', 'B', 'C']) if (!peers[id].pin({ ring, settlement: settlement.publicKey }).ok) throw new Error('pin');
+  for (const id of ['A', 'B', 'C']) assert.equal(peers[id].pin({ ring, settlement: settlement.publicKey }).ok, true, 'pin');
   const declared = { bundle, anchor: JSON.stringify(anchor), history: JSON.stringify(history) };
-  const made = await createDispatchPlan({ bundle, anchor: JSON.stringify(anchor), history: JSON.stringify(history), payload, scope: 'demo', owner: 'A', nonce: newNonce(), authority_ref: 'approval-1' });
-  const grant = ['A', 'B'].map(i => peers[i].voteSend(made.plan).ballot);
+  const made = await createDispatchPlan({ ...declared, payload, scope: 'demo', owner: 'A', nonce: newNonce(), authority_ref: 'approval-1' });
+  assert.equal(made.state, 'PLAN_READY', 'plan: ' + made.reason);
+  const ballots = ['A', 'B'].map(i => peers[i].voteSend(made.plan));
+  assert.ok(ballots.every(b => b.ballot), 'both ballots obtained');
+  const grant = ballots.map(b => b.ballot);
   const out = join(dir, 'sent.log');
   const args = { plan: made.plan, declared, payload, grant, authority: async c => ({ current: true, authority_ref: 'approval-1', plan_digest: c.plan_digest }),
     transport: async (body, meta) => appendFileSync(out, meta.idempotency_key + '\n') };
   const first = await peers.A.sendOnce(args), second = await peers.A.sendOnce(args);
-  console.log(JSON.stringify({ first: [first.state, first.reason], second: [second.state, second.reason], transport_calls: readFileSync(out, 'utf8').trim().split('\n').length }));
-} finally { rmSync(dir, { recursive: true, force: true }); }
+  assert.equal(first.state, 'SENT');
+  assert.equal(second.state, 'HOLD');
+  const calls = readFileSync(out, 'utf8').trim().split('\n').length;
+  assert.equal(calls, 1, 'exactly one effect');
+  console.log(JSON.stringify({ first: [first.state, first.reason], second: [second.state, second.reason], transport_calls: calls }));
+} finally {
+  for (const p of Object.values(peers)) { try { p.close(); } catch { /* already closed */ } } // release files before removal (Windows)
+  rmSync(dir, { recursive: true, force: true });
+}

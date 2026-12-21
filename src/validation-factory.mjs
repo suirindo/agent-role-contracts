@@ -10,6 +10,16 @@ const own=(v,k)=>Object.hasOwn(v,k);
 const order=(a,b)=>a<b?-1:a>b?1:0;
 const unique=v=>[...new Set(v)].sort(order);
 const issue=(code,path,message)=>({code,path,message});
+/**
+ * Parse and validate one declaration from JSON text.
+ * Input must be a string no larger than MAX_INPUT_BYTES (UTF-8 bytes) with at
+ * most 50000 JSON nodes, no duplicate object keys, no `__proto__` member, only
+ * finite numbers and only safe integers. Returns `{errors}` when any check
+ * fails (codes such as INPUT_NOT_JSON_TEXT, INPUT_TOO_LARGE, JSON_INVALID,
+ * INPUT_NODE_LIMIT, NONFINITE_NUMBER, UNSAFE_INTEGER, RESERVED_JSON_KEY or a
+ * schema code) and `{value,errors}` otherwise. It never throws for bad input.
+ * Member order in the text does not affect the result.
+ */
 function read(text,schema,label) {
  if(typeof text!=='string') return {errors:[issue('INPUT_NOT_JSON_TEXT',label,'Pass a JSON string, not an object or executable configuration')]};
  if(text.length>MAX_INPUT_BYTES || new TextEncoder().encode(text).length>MAX_INPUT_BYTES) return {errors:[issue('INPUT_TOO_LARGE',label,'Input exceeds 1 MiB')]};

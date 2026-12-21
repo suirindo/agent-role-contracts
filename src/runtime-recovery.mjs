@@ -5,7 +5,8 @@
  * importing this module works on every supported Node version.
  */
 import { createHash, createPublicKey, generateKeyPairSync, randomBytes, sign, verify } from 'node:crypto';
-import { chmodSync, existsSync } from 'node:fs';
+import { chmodSync, closeSync, constants as fsc, fstatSync, lstatSync, openSync, statSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import { canonical } from './schema.mjs';
 import { parseJsonRejectDuplicateKeys } from './strict-json.mjs';
 import { validateTaskRecovery } from './task-recovery.mjs';
@@ -28,6 +29,7 @@ const NEXT = {
   PIN_MISSING: 'Trust anchors are not pinned on this peer. Pin the three-key ring and the settlement key once, on a freshly initialised peer. A recreated store without its original pin cannot send or vote.',
   PIN_INVALID: 'Pin refused. The ring must hold three distinct Ed25519 keys including this peer\'s own key under its own id, plus a settlement key that is none of them.',
   PIN_CONFLICT: 'Pin refused. This peer was already pinned differently. Pins are fixed once and never overwritten.',
+  HANDLER_INVALID: 'Pass authority and transport as functions. Nothing was consumed.',
   ARG_REJECTED: 'Remove the rejected argument. Trust anchors are pinned once per peer and time comes from the host clock function. Nothing is overridden per call.',
   GRANT_QUORUM: 'Collect two independent ballots for exactly this plan. Do not send meanwhile.',
   FENCE_QUORUM: 'Close the previous generation on two voters with fresh independent evidence first.',
@@ -54,7 +56,10 @@ const refuse = (reason, extra = {}) => Object.freeze({ ok: false, reason,
   next_action: NEXT[reason] ?? 'Do not proceed.', ...extra, resend_allowed: false });
 const clockNow = clock => { try { const t = clock(); return Number.isInteger(t) ? t : null; } catch { return null; } };
 
+const PUBLIC_PEM = /^-----BEGIN PUBLIC KEY-----\r?\n[A-Za-z0-9+/=\r\n]+-----END PUBLIC KEY-----\r?\n?$/;
+/** Public-key PEM text only. Private keys, Buffers and key objects are never accepted as a pin or ring entry. */
 function der(pem) {
+  if (typeof pem !== 'string' || !PUBLIC_PEM.test(pem)) return null;
   try {
     const key = createPublicKey(pem);
     return key.asymmetricKeyType === 'ed25519' ? key.export({ type: 'spki', format: 'der' }).toString('base64') : null;
@@ -219,26 +224,85 @@ async function loadSqlite() {
 }
 const OVERRIDES = ['ring', 'witnesses', 'pins', 'now'];
 
+const POSIX = process.platform !== 'win32';
+/**
+ * The store directory must be a real directory (not a symlink) owned by this user that no other user can
+ * write to, because SQLite also creates journal files beside the store. On Windows the host must set ACLs.
+ */
+function guardDirectory(path) {
+  if (!POSIX) return;
+  let st;
+  try { st = lstatSync(dirname(resolve(path))); } catch { throw new Error('PEER_DIR_UNSAFE'); }
+  if (!st.isDirectory() || st.uid !== process.getuid() || (st.mode & 0o022) !== 0) throw new Error('PEER_DIR_UNSAFE');
+}
+/**
+ * Claim the store file before SQLite opens it and keep that handle until SQLite has opened the same path.
+ * init creates the file exclusively (0600, never following a symlink); an existing store is opened without
+ * following a symlink, so a missing file is never created by this step.
+ */
+function claimStore(path, init) {
+  const nofollow = fsc.O_NOFOLLOW ?? 0;
+  const flags = init ? fsc.O_WRONLY | fsc.O_CREAT | fsc.O_EXCL | nofollow : fsc.O_RDONLY | nofollow;
+  let fd;
+  try { fd = openSync(path, flags, 0o600); } catch (e) {
+    if (e?.code === 'EEXIST') throw new Error('PEER_EXISTS');
+    if (e?.code === 'ENOENT' && !init) throw new Error('PEER_STORE_MISSING');
+    throw new Error('PEER_STORE_INVALID');
+  }
+  try {
+    const st = fstatSync(fd, { bigint: true });
+    if (!st.isFile()) throw new Error('PEER_STORE_INVALID');
+    return { fd, st };
+  } catch (e) { closeSync(fd); throw e; }
+}
+/** True only while the path still names the very file that was claimed (same device and file ID). */
+function stillSame(path, st) {
+  try {
+    const now = lstatSync(path, { bigint: true });
+    return now.isFile() && now.dev === st.dev && now.ino === st.ino;
+  } catch { return false; }
+}
+
 /**
  * One peer = one voter, one Ed25519 identity and one durable local store.
  * A missing store is never recreated on open (it would forget spent rights).
- * Use a local disk exclusive to this peer. Network or synced folders are unsafe.
+ * Use a local disk exclusive to this peer, in a directory only this user can write.
+ * Network or synced folders are unsafe.
+ *
+ * Limits: node:sqlite has no "do not create" option, so if the file vanishes in the instant between the
+ * claim and SQLite's open, SQLite creates an empty file. This function then fails closed
+ * (PEER_STORE_CHANGED) and never uses it, but it does not delete or recreate anything; the host removes
+ * that stray empty file. Identity is checked by device and file ID, held open across SQLite's open; a swap
+ * that is reverted before the check cannot be excluded without a file-descriptor based SQLite API.
+ * On Windows no POSIX mode or owner check is possible: restrict the directory with host ACLs.
  * After init the host calls pin() exactly once to fix the ring and the settlement key.
  */
 export async function openPeer({ path, id, scope, init = false, ...rest }) {
   if (typeof path !== 'string' || !ID.test(id) || !ID.test(scope) || Object.keys(rest).length) throw new Error('PEER_INPUT');
-  if (existsSync(path) === init) throw new Error(init ? 'PEER_EXISTS' : 'PEER_STORE_MISSING');
   const Database = await loadSqlite();
   if (!Database) throw new Error('SQLITE_UNAVAILABLE');
-  const db = new Database(path);
-  // Any failure after the handle exists must release it, or the file stays locked (EBUSY on Windows).
-  try { return buildPeer(db, { path, id, scope, init }); } catch (e) { try { db.close(); } catch { /* keep original error */ } throw e; }
+  guardDirectory(path);
+  const claim = claimStore(path, init);
+  let db = null;
+  try {
+    db = new Database(path);
+    if (!stillSame(path, claim.st)) throw new Error('PEER_STORE_CHANGED');
+    const peer = buildPeer(db, { path, id, scope, init });
+    if (!stillSame(path, claim.st)) { peer.close(); db = null; throw new Error('PEER_STORE_CHANGED'); }
+    return peer;
+  } catch (e) {
+    // Any failure after the handle exists must release it, or the file stays locked (EBUSY on Windows).
+    if (db) { try { db.close(); } catch { /* keep original error */ } }
+    throw e;
+  } finally { closeSync(claim.fd); }
 }
 
 function buildPeer(db, { path, id, scope, init }) {
   db.exec('PRAGMA busy_timeout=5000;PRAGMA journal_mode=DELETE;PRAGMA synchronous=FULL');
   if (init) {
-    try { chmodSync(path, 0o600); } catch { /* best effort on non-POSIX */ }
+    if (POSIX) { // a failure to restrict the key store is fatal; Windows relies on host ACLs
+      try { chmodSync(path, 0o600); if ((statSync(path).mode & 0o077) !== 0) throw new Error('mode'); } catch { throw new Error('PEER_PERMISSIONS'); }
+    }
     const k = generateWitness();
     db.exec(`CREATE TABLE peer(k INTEGER PRIMARY KEY CHECK(k=1),id TEXT,scope TEXT,pub TEXT,priv TEXT);
       CREATE TABLE pins(k INTEGER PRIMARY KEY CHECK(k=1),ring TEXT,settlement TEXT,fp TEXT);
@@ -360,6 +424,7 @@ function buildPeer(db, { path, id, scope, init }) {
       const H = (reason, more = {}) => hold(reason, { ...none, ...more });
       const bad = [...rejected(args), ...Object.keys(extra)];
       if (bad.length) return H('ARG_REJECTED', { rejected: bad });
+      if (typeof authority !== 'function' || typeof transport !== 'function') return H('HANDLER_INVALID');
       if (!pins) return H('PIN_MISSING');
       const p = parsePlan(planJson);
       if (!p || p.plan.scope !== scope) return H('PLAN_INVALID');

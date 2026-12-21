@@ -104,7 +104,19 @@ try {
   for (const demo of ['task-lifecycle/demo.mjs', 'filesystem-write-adapter/demo.mjs', 'action-binding/demo.mjs', 'quickstart.mjs', 'cross-domain/demo.mjs', 'onchain-finance/demo.mjs', 'onchain-finance/safe-demo.mjs']) {
     run([join(installed, 'examples', demo)], consumer);
   }
-  console.log('Packed consumer: root/core/adapter/finance exports, 12 schema exports, binding and mapping PASS/stale/path failures, lifecycle PASS/stale/artifact conflict, CLI and 7 demos PASS');
+  // The recovery demos run from the packed artifact too. The runtime demo needs node:sqlite: on a Node build
+  // without it the ONLY acceptable outcome is the explicit SQLITE_UNAVAILABLE rejection.
+  run([join(installed, 'examples', 'recovery/demo.mjs')], consumer);
+  const hasSqlite = run(['--input-type=module', '-e', "console.log(await import('node:sqlite').then(() => 'yes', () => 'no'))"], consumer).trim() === 'yes';
+  const runtimeDemo = spawnSync(process.execPath, [join(installed, 'examples', 'recovery/runtime-demo.mjs')], { cwd: consumer, encoding: 'utf8', timeout: 60000 });
+  if (hasSqlite) {
+    assert.equal(runtimeDemo.status, 0, runtimeDemo.stderr || runtimeDemo.stdout);
+    assert.match(runtimeDemo.stdout, /"transport_calls":1/);
+  } else {
+    assert.notEqual(runtimeDemo.status, 0, 'runtime demo cannot succeed without node:sqlite');
+    assert.deepEqual([...runtimeDemo.stderr.matchAll(/^\w*Error: (.*)$/gm)].map(m => m[1]), ['SQLITE_UNAVAILABLE']); // no other error is allowed
+  }
+  console.log('Packed consumer: root/core/adapter/finance exports, 12 schema exports, binding and mapping PASS/stale/path failures, lifecycle PASS/stale/artifact conflict, CLI and 7 demos PASS, recovery demo and runtime demo ('+(hasSqlite ? 'PASS' : 'rejected with SQLITE_UNAVAILABLE')+')');
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }

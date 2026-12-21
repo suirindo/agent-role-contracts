@@ -46,3 +46,21 @@ test('G3 public candidate exports and schema totals remain additive', async () =
   assert.equal(Object.keys(schemas).length, 12);
   assert.equal(schemas['task-lifecycle'].properties.schema_version.const, '0.4');
 });
+
+test('recovery validator and runtime stay off the root and /core surfaces', async () => {
+  const core = await import('../src/core.mjs');
+  const root = await import('../src/index.mjs');
+  const rt = await import('../src/runtime-recovery.mjs');
+  for (const name of ['validateTaskRecovery', 'describeTaskRecovery']) {
+    assert.equal(name in rt, false, name);
+  }
+  for (const name of Object.keys(rt)) {
+    assert.equal(name in core, false, 'core leaks ' + name);
+    assert.equal(name in root, false, 'root leaks ' + name);
+  }
+  for (const name of ['openPeer', 'createDispatchPlan', 'sendOnce']) assert.equal(name in root, false, name);
+  const pkg = JSON.parse(readFileSync(join(root_dir(), 'package.json'), 'utf8'));
+  assert.ok(pkg.exports['./runtime/recovery']);
+  assert.equal(Object.keys(pkg.exports).filter(k => /recovery/.test(k)).join(), './runtime/recovery');
+});
+function root_dir() { return root; }

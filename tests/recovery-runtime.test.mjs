@@ -1,12 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync,rmSync,existsSync,writeFileSync,readdirSync,renameSync} from 'node:fs';
+import fs,{mkdtempSync,rmSync,existsSync,writeFileSync,readdirSync,renameSync,symlinkSync,statSync,readFileSync,chmodSync,unlinkSync} from 'node:fs';
+import {syncBuiltinESMExports} from 'node:module';
+import {generateKeyPairSync} from 'node:crypto';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 import {bundle,start,propose,observe,A} from './recovery-fixture.mjs';
 import {assessEvidence,createDispatchPlan,generateWitness,newNonce,openPeer as openPeerRaw,parsePlan,signEvidence} from '@netsujo/agent-role-contracts/runtime/recovery';
 import * as core from '@netsujo/agent-role-contracts/core';
+import {canonical} from '../src/schema.mjs';
+import {parseJsonRejectDuplicateKeys} from '../src/strict-json.mjs';
+import {read,MAX_INPUT_BYTES} from '../src/validation.mjs';
+import schemas from '../src/schemas.core.generated.mjs';
+import {scenarios,makeScenario} from '../examples/cross-domain/scenarios.mjs';
 
 const HAS_SQLITE=await import('node:sqlite').then(()=>true,()=>false);
 // Tests that open a real peer need node:sqlite. Without it they are explicitly skipped, never silently passed.
@@ -440,4 +447,163 @@ sq('stopped+fenced does not weaken other cases: delivered-but-absent and several
   const P=await peers();const w=await world(P,'op-d4',{lost:false});const pd=parsePlan(w.r1.plan).plan.payload_digest;
   assert.equal(assess(P,w,evidenceFor(P,w.r1,w.r2.plan,{extra:STOP})).reason,'EVIDENCE_CONFLICT');
   assert.equal(assess(P,w,evidenceFor(P,w.r1,w.r2.plan,{found:[pd,pd],extra:STOP})).state,'HOLD');
+});
+
+// ---- Dependency contracts pinned with concrete examples (documented at the definition sites). ----
+test('canonical: key order is normalised at every depth, array order is preserved',()=>{
+  assert.equal(canonical({b:1,a:{d:2,c:[3,1,2]}}),canonical({a:{c:[3,1,2],d:2},b:1}));
+  assert.equal(canonical({b:1,a:{d:2,c:[3,1,2]}}),'{"a":{"c":[3,1,2],"d":2},"b":1}');
+  assert.notEqual(canonical({a:[1,2]}),canonical({a:[2,1]}));
+});
+test('strict JSON: duplicate decoded keys, trailing content and deep nesting are rejected; key order is not normalised',()=>{
+  for(const t of ['{"a":1,"a":2}','{"a":1,"\\u0061":2}','{"a":{"b":1,"b":1}}','{} x'])
+    assert.throws(()=>parseJsonRejectDuplicateKeys(t),e=>e.message==='JSON_INVALID'&&typeof e.detail==='string',t);
+  assert.throws(()=>parseJsonRejectDuplicateKeys('['.repeat(66)+']'.repeat(66),'MY_CODE'),e=>e.message==='MY_CODE');
+  assert.throws(()=>parseJsonRejectDuplicateKeys(new Uint8Array([0x7b,0xff,0x7d])),e=>e.message==='JSON_INVALID');
+  assert.doesNotThrow(()=>parseJsonRejectDuplicateKeys('['.repeat(64)+']'.repeat(64)));
+  assert.deepEqual(Object.keys(parseJsonRejectDuplicateKeys('{"b":1,"a":2}')),['b','a']);
+});
+test('read: size limit, non-string input, duplicate keys and key order',()=>{
+  const schema=schemas['task-action'];
+  assert.equal(MAX_INPUT_BYTES,1048576);
+  assert.equal(read({},schema,'x').errors[0].code,'INPUT_NOT_JSON_TEXT');
+  assert.equal(read('{"a":"'+'x'.repeat(MAX_INPUT_BYTES)+'"}',schema,'x').errors[0].code,'INPUT_TOO_LARGE');
+  assert.equal(read('"'+'あ'.repeat(Math.ceil(MAX_INPUT_BYTES/3)+1)+'"',schema,'x').errors[0].code,'INPUT_TOO_LARGE');
+  assert.equal(read('{"id":"a","id":"b"}',schema,'x').errors[0].code,'JSON_INVALID');
+  assert.equal(read('{"__proto__":{}}',schema,'x').errors[0].code,'RESERVED_JSON_KEY');
+  assert.equal(read('{"n":9007199254740993}',schema,'x').errors[0].code,'UNSAFE_INTEGER');
+  const a=read('{"schema_version":"0.3","id":"a1","kind":"k","parameters":{}}',schema,'x');
+  const b=read('{"parameters":{},"kind":"k","id":"a1","schema_version":"0.3"}',schema,'x');
+  assert.deepEqual(a.errors,b.errors);
+});
+test('G1 binding: digest ignores key order, detects tampering, and reviews/approval stay unauthenticated declarations',async()=>{
+  const data=makeScenario(scenarios[0],{bundle:JSON.parse(bundle),task:JSON.parse(readFileSync(new URL('../examples/task.json',import.meta.url),'utf8')),handoff:JSON.parse(readFileSync(new URL('../examples/handoff.json',import.meta.url),'utf8'))});
+  data.action={schema_version:'0.3',id:'act-1',kind:'software-change',parameters:{output:'src/example.mjs',change:'c',test_plan:'t'}};
+  const J=JSON.stringify;
+  const rev=o=>Object.fromEntries(Object.entries(o).reverse());
+  const s1=await core.describeTaskAction(J(data.bundle),J(data.task),J(data.action));
+  assert.equal(s1.valid,true,J(s1.errors));
+  const s2=await core.describeTaskAction(J(data.bundle),J(data.task),J(rev(data.action)));
+  assert.equal(s2.subject_digest,s1.subject_digest);
+  const route=data.bundle.routes.find(r=>r.task_type===data.task.type);
+  const d=s1.subject_digest;
+  const binding={schema_version:'0.3',subject_digest:d,reviews:[{subject_digest:d,role_id:route.reviewers[0],decision:'pass'}],human_approval:{subject_digest:d,role_id:route.accountable,decision:'approved'}};
+  const ok=await core.validateTaskActionBinding(J(data.bundle),J(data.task),J(data.action),J(binding));
+  assert.equal(ok.valid,true,J(ok.errors));
+  for(const f of ['execution_authorized','identity_verified','review_authenticated','human_approval_authenticated'])assert.equal(ok[f],false);
+  const tampered={...data.action,parameters:{...data.action.parameters,change:'other'}};
+  const bad=await core.validateTaskActionBinding(J(data.bundle),J(data.task),J(tampered),J(binding));
+  assert.equal(bad.valid,false);assert.ok(bad.errors.some(e=>e.code==='G1_SUBJECT_MISMATCH'));
+  const badDigest=await core.validateTaskActionBinding(J(data.bundle),J(data.task),J(data.action),J({...binding,subject_digest:'sha256:'+'0'.repeat(64)}));
+  assert.equal(badDigest.valid,false);
+});
+
+// ---- Runtime hardening ----
+const POSIX=process.platform!=='win32';
+const patched=(name,fake,fn)=>async()=>{ // temporarily replace one fs function that the runtime imports by name
+  const real=fs[name];fs[name]=fake(real);syncBuiltinESMExports();
+  try{return await fn();}finally{fs[name]=real;syncBuiltinESMExports();}
+};
+const storeDir=()=>mkdtempSync(join(dir,'s'));
+sq('sendOnce rejects non-function authority/transport before the right is consumed',async()=>{
+  const P=await peers();const {x,r}=await plan1('op-hd');const s=sender();
+  const base={plan:r.plan,declared:declared(x),payload:PAYLOAD,grant:grant(P,r.plan)};
+  for(const bad of [undefined,null,'fn',{},42]){
+    assert.equal((await P.A.sendOnce({...base,authority:bad,transport:s.transport})).reason,'HANDLER_INVALID');
+    assert.equal((await P.A.sendOnce({...base,authority:approve('auth-1'),transport:bad})).reason,'HANDLER_INVALID');
+  }
+  assert.equal(s.calls.length,0);
+  const ok=await P.A.sendOnce({...base,authority:approve('auth-1'),transport:s.transport});
+  assert.equal(ok.state,'SENT');assert.equal(s.calls.length,1);
+});
+sq('pins accept public-key PEM strings only: private keys, Buffers and key objects are refused',async()=>{
+  const P=await peers('scope-1',{pin:false});const settlement=generateWitness();
+  const ring=Object.fromEntries(['A','B','C'].map(i=>[i,P[i].publicKey]));
+  const priv=generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'pem'});
+  const pubObj=generateKeyPairSync('ed25519').publicKey;
+  const own=P.A.publicKey;
+  const variants=[
+    {ring,settlement:priv},
+    {ring,settlement:Buffer.from(settlement.publicKey)},
+    {ring,settlement:pubObj},
+    {ring:{...ring,B:priv},settlement:settlement.publicKey},
+    {ring:{...ring,A:Buffer.from(own)},settlement:settlement.publicKey},
+    {ring:{...ring,C:generateKeyPairSync('ed25519').privateKey},settlement:settlement.publicKey},
+    {ring:{...ring,C:settlement.publicKey+'garbage'},settlement:settlement.publicKey},
+  ];
+  for(const v of variants)assert.equal(P.A.pin(v).reason,'PIN_INVALID');
+  assert.equal(P.A.pin({ring,settlement:settlement.publicKey}).ok,true);
+});
+sq('pin reads back correctly after restart; tampered stored pin fails closed',async()=>{
+  const P=await peers();const path=join(P.d,'A.db');
+  P.A.close();
+  const again=await openPeer({path,id:'A',scope:'scope-1'});
+  assert.equal(again.pin({ring:P.ring,settlement:P.settlement.publicKey}).ok,true);
+  assert.equal(again.pin({ring:P.ring,settlement:generateWitness().publicKey}).reason,'PIN_CONFLICT');
+  const {x,r}=await plan1('op-rs');const s=sender();
+  const res=await again.sendOnce({plan:r.plan,declared:declared(x),payload:PAYLOAD,grant:grant(P,r.plan,['B','C']),authority:approve('auth-1'),transport:s.transport});
+  assert.equal(res.state,'SENT');
+  again.close();
+  const {DatabaseSync}=await import('node:sqlite');
+  const raw=new DatabaseSync(path);
+  raw.prepare('UPDATE pins SET settlement=?').run(generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'pem'}));
+  raw.close();
+  await assert.rejects(openPeer({path,id:'A',scope:'scope-1'}),/PEER_IDENTITY/);
+});
+sq('init creates the store exclusively with mode 0600 and never overwrites an existing file',async()=>{
+  const d=storeDir();const path=join(d,'X.db');
+  const p=await openPeer({path,id:'X',scope:'scope-1',init:true});p.close();
+  if(POSIX)assert.equal(statSync(path).mode&0o077,0);
+  const before=readFileSync(path);
+  await assert.rejects(openPeer({path,id:'X',scope:'scope-1',init:true}),/PEER_EXISTS/);
+  assert.deepEqual(readFileSync(path),before);
+  const missing=join(d,'none.db');
+  await assert.rejects(openPeer({path:missing,id:'X',scope:'scope-1'}),/PEER_STORE_MISSING/);
+  assert.equal(existsSync(missing),false);
+});
+sq('POSIX: failure to restrict the key store stops init; nothing is deleted or recreated',{skip:!POSIX&&'POSIX only'},patched('chmodSync',()=>()=>{throw new Error('EPERM');},async()=>{
+  const d=storeDir();const path=join(d,'X.db');
+  await assert.rejects(openPeer({path,id:'X',scope:'scope-1',init:true}),/PEER_PERMISSIONS/);
+  assert.equal(existsSync(path),true); // no automatic deletion; the handle was released so it can be moved
+  renameSync(path,join(d,'moved.db'));
+}));
+sq('POSIX: store in a directory other users can write to, or a symlinked store, is refused',{skip:!POSIX&&'POSIX only'},async()=>{
+  const d=storeDir();const path=join(d,'X.db');
+  const p=await openPeer({path,id:'X',scope:'scope-1',init:true});p.close();
+  const link=join(d,'link.db');symlinkSync(path,link);
+  await assert.rejects(openPeer({path:link,id:'X',scope:'scope-1'}),/PEER_STORE_INVALID/);
+  symlinkSync(join(d,'nowhere'),join(d,'L3.db')); // a dangling link is never followed to create a store
+  await assert.rejects(openPeer({path:join(d,'L3.db'),id:'X',scope:'scope-1',init:true}),/PEER_EXISTS/);
+  assert.equal(existsSync(join(d,'nowhere')),false);
+  chmodSync(d,0o777);
+  try{
+    await assert.rejects(openPeer({path,id:'X',scope:'scope-1'}),/PEER_DIR_UNSAFE/);
+    await assert.rejects(openPeer({path:join(d,'Y.db'),id:'Y',scope:'scope-1',init:true}),/PEER_DIR_UNSAFE/);
+    assert.equal(existsSync(join(d,'Y.db')),false);
+  }finally{chmodSync(d,0o700);}
+});
+sq('existing store swapped for another file between claim and open fails closed (PEER_STORE_CHANGED)',{skip:!POSIX&&'POSIX only'},async()=>{
+  const d=storeDir();const path=join(d,'X.db');const other=join(d,'Y.db');
+  (await openPeer({path,id:'X',scope:'scope-1',init:true})).close();
+  (await openPeer({path:other,id:'X',scope:'scope-1',init:true})).close();
+  const swap={done:false,fn:p=>{renameSync(p,join(d,'orig.db'));renameSync(other,p);}};
+  const real=fs.lstatSync;
+  fs.lstatSync=function(p,...a){if(typeof p==='string'&&p===path&&!swap.done){swap.done=true;swap.fn(p);}return real.call(this,p,...a);};
+  syncBuiltinESMExports();
+  try{await assert.rejects(openPeer({path,id:'X',scope:'scope-1'}),/PEER_STORE_CHANGED/);}
+  finally{fs.lstatSync=real;syncBuiltinESMExports();}
+  assert.equal(swap.done,true);
+  renameSync(path,join(d,'swapped.db')); // handle released: the file can be moved
+});
+sq('existing store deleted between claim and open: SQLite creates an empty file, which is refused and left for the host',{skip:!POSIX&&'POSIX only'},async()=>{
+  const d=storeDir();const path=join(d,'X.db');
+  (await openPeer({path,id:'X',scope:'scope-1',init:true})).close();
+  const real=fs.fstatSync;let done=false;
+  fs.fstatSync=function(fd,...a){const r=real.call(this,fd,...a);if(!done){done=true;unlinkSync(path);}return r;};
+  syncBuiltinESMExports();
+  try{await assert.rejects(openPeer({path,id:'X',scope:'scope-1'}),/PEER_STORE_CHANGED/);}
+  finally{fs.fstatSync=real;syncBuiltinESMExports();}
+  assert.equal(done,true);
+  assert.equal(statSync(path).size,0); // the unavoidable empty file: not used, not deleted
+  await assert.rejects(openPeer({path,id:'X',scope:'scope-1'}),/./); // an empty store never opens as a peer
 });
