@@ -6,7 +6,7 @@ import * as core from '../src/core.mjs';
 import * as finance from '../src/finance-profile.mjs';
 import * as adapter from '../src/filesystem-write-adapter.mjs';
 const {validateFilesystemWriteMapping} = adapter;
-const candidateVersion = '1.0.1';
+const candidateVersion = '1.1.0-rc.0';
 
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 const json = value => JSON.stringify(value);
@@ -23,9 +23,12 @@ const assertReport = (report, {kind, valid}) => {
   for (const error of report.errors) assert.deepEqual(Object.keys(error).sort(), ['code', 'message', 'path']);
 };
 
-test('package, lockfile and public constants pin the 1.0.1 candidate metadata', () => {
+test('package, lockfile and public constants pin the 1.1.0-rc.0 candidate metadata', () => {
   const pkg = JSON.parse(read('package.json')), lock = JSON.parse(read('package-lock.json'));
   assert.equal(pkg.version, candidateVersion);
+  assert.equal(pkg.publishConfig.tag, 'next');
+  assert.equal(core.validateTaskRecovery.length, 3);
+  assert.equal(core.validateTaskRecovery, root.validateTaskRecovery);
   assert.equal(pkg.version, core.VERSION);
   assert.equal(lock.version, core.VERSION);
   assert.equal(lock.packages[''].version, core.VERSION);
@@ -44,7 +47,7 @@ test('package subpath mappings and exact export sets remain fixed', () => {
     './profiles/onchain-finance': './src/finance-profile.mjs',
     './adapters/filesystem-write': './src/filesystem-write-adapter.mjs',
   });
-  const coreNames = ['MAX_INPUT_BYTES', 'VERSION', 'describeTaskAction', 'describeTaskLifecycle', 'explainTask', 'validateBundle', 'validateHandoff', 'validateTaskActionBinding', 'validateTaskLifecycle'].sort();
+  const coreNames = ['MAX_INPUT_BYTES', 'VERSION', 'describeTaskAction', 'describeTaskLifecycle', 'explainTask', 'validateBundle', 'validateHandoff', 'validateTaskActionBinding', 'validateTaskLifecycle','validateTaskRecovery'].sort();
   const financeNames = ['describeFinancialIntent', 'validateFinancialExecution', 'validateFinancialIntent', 'validateSafeProposal'].sort();
   assert.deepEqual(Object.keys(core).sort(), coreNames);
   assert.deepEqual(Object.keys(finance).sort(), financeNames);

@@ -1,5 +1,7 @@
 # Agent Role Contracts
 
+**先行版 1.1.0-rc.0（next）限定**　候補パッケージ内で `node examples/recovery/demo.mjs` を実行すると誤更新の判定を確認できます。[validateTaskRecovery](docs/TASK-RECOVERY.md) は宣言の整合性を照合します。valid が true でも補償審査が必要な場合があり、実行権限は付与しません。以下の安定版の例は1.0.1に固定しています。
+
 [English](README.md)
 
 **役割・権限宣言・引き継ぎの矛盾を、エージェントを起動せずに検査する。**
@@ -114,7 +116,7 @@ Netsujoは、**Building trustworthy infrastructure for AI agents in the real wor
 
 [公開v1.0.0を固定した外部評価キット](https://github.com/suirindo/agent-role-contracts/blob/e84a5a19063bd7bde031dd021da845ec128586a2/experiments/external-evaluation/README.md)では、実ワークフローの宣言と意図的な矛盾を再現し、[証拠記録テンプレート](https://github.com/suirindo/agent-role-contracts/blob/e84a5a19063bd7bde031dd021da845ec128586a2/experiments/external-evaluation/EVIDENCE_TEMPLATE.md)で結果を共有できます。合成例のPASSと第三者による実タスクの利用証拠は分けて扱います。
 
-**安定版は`1.0.1`（npm `latest`）です。** このREADMEはそのパッケージに同梱されています。`1.0.0`は前の安定版、`0.5.0`は互換性検証用の履歴版です。`1.0.0`のnpm公開と検証の記録は[issue #52](https://github.com/suirindo/agent-role-contracts/issues/52)にあります。Node.js 22.5以上が必要で、既存のimport、同期・非同期API、CLI、12個のschema version/ID、fail-closedな宣言、G1 digestを維持します。ただし公開・PASSは実行者の本人確認、runtimeでのアクセス制御、本番導入を証明しません。
+**安定版は`1.0.1`（npm `latest`）です。** この文書では復旧APIの先行版も扱います。`1.0.0`は前の安定版、`0.5.0`は互換性検証用の履歴版です。`1.0.0`のnpm公開と検証の記録は[issue #52](https://github.com/suirindo/agent-role-contracts/issues/52)にあります。Node.js 22.5以上が必要で、既存のimport、同期・非同期API、CLI、12個のschema version/ID、fail-closedな宣言、G1 digestを維持します。ただし公開・PASSは実行者の本人確認、runtimeでのアクセス制御、本番導入を証明しません。
 
 ## 0.5.0からの移行
 

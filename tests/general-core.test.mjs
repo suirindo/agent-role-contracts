@@ -29,7 +29,7 @@ for (const scenario of scenarios) {
 }
 
 test('core and optional profile entrypoints preserve existing root function identities', () => {
-  assert.deepEqual(Object.keys(core).sort(), ['MAX_INPUT_BYTES','VERSION','explainTask','validateBundle','validateHandoff','describeTaskAction','validateTaskActionBinding','describeTaskLifecycle','validateTaskLifecycle'].sort());
+  assert.deepEqual(Object.keys(core).sort(), ['MAX_INPUT_BYTES','VERSION','explainTask','validateBundle','validateHandoff','describeTaskAction','validateTaskActionBinding','describeTaskLifecycle','validateTaskLifecycle','validateTaskRecovery'].sort());
   assert.deepEqual(Object.keys(finance).sort(), ['describeFinancialIntent','validateFinancialIntent','validateFinancialExecution','validateSafeProposal'].sort());
   assert.deepEqual(Object.keys(legacy).sort(), [...Object.keys(core), ...Object.keys(finance)].sort());
   for (const [key, value] of Object.entries({ ...core, ...finance })) assert.equal(legacy[key], value);

@@ -1,5 +1,7 @@
 # Agent Role Contracts
 
+**Opt-in preview 1.1.0-rc.0 (next).** Run `node examples/recovery/demo.mjs` from the candidate package to inspect a wrong target. [validateTaskRecovery](docs/TASK-RECOVERY.md) checks declarations offline. A valid record can still require compensation. It never authorizes execution. The stable 1.0.1 examples below remain pinned.
+
 [日本語](README.ja.md)
 
 **Catch out-of-scope agent tasks, self-review, and stale handoffs before execution.**
@@ -173,7 +175,7 @@ Agent Role Contracts turns those contradictions into deterministic, offline pref
 
 No API key, agent runtime, or account is required for the starter. A PASS means the supplied declarations are internally consistent under the checks you ran; it does **not** grant runtime permission, authenticate an executor or reviewer, verify evidence, or authorize execution.
 
-**Stable release: `1.0.1` (npm `latest`).** This README ships inside that package. `1.0.0` is the previous stable release; its exact publication is documented in [issue #52](https://github.com/suirindo/agent-role-contracts/issues/52). Node.js 22.5 or newer is required. The archived `0.5.0` release is the compatibility baseline; the 1.x line preserves its public imports, synchronous/async API shapes, CLI behavior, twelve schema identities, fail-closed claims and G1 digest behavior. Publication does **not** authenticate an agent, enforce runtime permissions or establish production adoption.
+**Stable release: `1.0.1` (npm `latest`).** This document also describes a separate recovery preview. `1.0.0` is the previous stable release; its exact publication is documented in [issue #52](https://github.com/suirindo/agent-role-contracts/issues/52). Node.js 22.5 or newer is required. The archived `0.5.0` release is the compatibility baseline; the 1.x line preserves its public imports, synchronous/async API shapes, CLI behavior, twelve schema identities, fail-closed claims and G1 digest behavior. Publication does **not** authenticate an agent, enforce runtime permissions or establish production adoption.
 
 ## Migrating from 0.5.0
 

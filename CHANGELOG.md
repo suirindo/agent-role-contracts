@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.0-rc.0 — recovery declaration preview (next)
+
+- Add validateTaskRecovery to the root and /core. Existing API shapes, CLI, schema identities and T4 fixtures are unchanged. The optional preview does not grant authority or perform external writes.
+
 ## 1.0.1 — first-run diagnostics and distributed README correction
 
 - Patch release. Package, lockfile and public `VERSION` move to `1.0.1`; schemas, public API shapes, machine-report fields and exit classes are unchanged. The compatibility corpus permits only the installed/report version change plus the reviewed help lines.
