@@ -231,6 +231,11 @@ export async function openPeer({ path, id, scope, init = false, ...rest }) {
   const Database = await loadSqlite();
   if (!Database) throw new Error('SQLITE_UNAVAILABLE');
   const db = new Database(path);
+  // Any failure after the handle exists must release it, or the file stays locked (EBUSY on Windows).
+  try { return buildPeer(db, { path, id, scope, init }); } catch (e) { try { db.close(); } catch { /* keep original error */ } throw e; }
+}
+
+function buildPeer(db, { path, id, scope, init }) {
   db.exec('PRAGMA busy_timeout=5000;PRAGMA journal_mode=DELETE;PRAGMA synchronous=FULL');
   if (init) {
     try { chmodSync(path, 0o600); } catch { /* best effort on non-POSIX */ }

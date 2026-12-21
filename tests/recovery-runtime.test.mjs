@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync,rmSync,existsSync,writeFileSync,readdirSync} from 'node:fs';
+import {mkdtempSync,rmSync,existsSync,writeFileSync,readdirSync,renameSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 import {bundle,start,propose,observe,A} from './recovery-fixture.mjs';
-import {assessEvidence,createDispatchPlan,generateWitness,newNonce,openPeer,parsePlan,signEvidence} from '@netsujo/agent-role-contracts/runtime/recovery';
+import {assessEvidence,createDispatchPlan,generateWitness,newNonce,openPeer as openPeerRaw,parsePlan,signEvidence} from '@netsujo/agent-role-contracts/runtime/recovery';
 import * as core from '@netsujo/agent-role-contracts/core';
 
 const HAS_SQLITE=await import('node:sqlite').then(()=>true,()=>false);
@@ -15,7 +15,14 @@ const dg=t=>'sha256:'+createHash('sha256').update(t).digest('hex');
 const PAYLOAD='synthetic-payload-1';
 const withPayload=p=>(task,action)=>{action.parameters.payload_digest=dg(p);};
 const dir=mkdtempSync(join(tmpdir(),'arc-rt-'));
-test.after(()=>rmSync(dir,{recursive:true,force:true}));
+// Every peer a test opens is tracked and closed before the directory is removed (Windows cannot unlink open files).
+const openPeers=new Set();
+async function openPeer(o){
+  const p=await openPeerRaw(o);
+  const w=Object.freeze({...p,close(){openPeers.delete(w);p.close();}});
+  openPeers.add(w);return w;
+}
+test.after(()=>{for(const p of [...openPeers])p.close();rmSync(dir,{recursive:true,force:true});});
 const clock=(t=10)=>()=>t;
 async function peers(scope='scope-1',{pin=true}={}){
   const d=mkdtempSync(join(dir,'p'));const out={};
@@ -158,6 +165,8 @@ sq('missing store is not recreated; wrong identity refused',async()=>{
   const P=await peers();
   await assert.rejects(openPeer({path:join(P.d,'nope.db'),id:'A',scope:'scope-1'}),/PEER_STORE_MISSING/);
   await assert.rejects(openPeer({path:join(P.d,'A.db'),id:'B',scope:'scope-1'}),/PEER_IDENTITY/);
+  // the failed open released its handle: the file can be renamed away and back
+  renameSync(join(P.d,'A.db'),join(P.d,'A.moved'));renameSync(join(P.d,'A.moved'),join(P.d,'A.db'));
   await assert.rejects(openPeer({path:join(P.d,'A.db'),id:'A',scope:'scope-1',init:true}),/PEER_EXISTS/);
 });
 
