@@ -1,5 +1,7 @@
 # Experimental recovery evidence for one effect
 
+**Applies to 1.1.0-rc.0 only.** npm `next` is planned but not yet published, and stable 1.0.x has neither `validateTaskRecovery` nor `examples/recovery/demo.mjs`. Run the demo from the root of this candidate's source tree with `node examples/recovery/demo.mjs`. Only after publication, in a new empty project: `npm install --ignore-scripts --save-exact @netsujo/agent-role-contracts@1.1.0-rc.0`, then `node node_modules/@netsujo/agent-role-contracts/examples/recovery/demo.mjs`.
+
 An offline declaration check for a single, reversible unit of work. A document change and a project update can both use an operation ID, a scoped target, a receipt and an authoritative read-back. Each operation starts without a recorded effect. The provider records a monotonically increasing revision per operation, including terminal aborts. This profile is unsuitable for multi-target writes, partial reversals and domains that cannot identify a single logical effect.
 
 ```js

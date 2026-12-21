@@ -1,6 +1,6 @@
 # Agent Role Contracts
 
-**Opt-in preview 1.1.0-rc.0 (next).** Run `node examples/recovery/demo.mjs` from the candidate package to inspect a wrong target. [validateTaskRecovery](docs/TASK-RECOVERY.md) checks declarations offline. A valid record can still require compensation. It never authorizes execution. The stable 1.0.1 examples below remain pinned.
+**Opt-in preview 1.1.0-rc.0 (npm `next` is planned, not yet published).** From the root of this candidate's source tree, run `node examples/recovery/demo.mjs` to inspect a wrong target. Stable 1.0.x has neither the recovery API nor this demo. Only after publication can you try it in a new, empty project: `npm install --ignore-scripts --save-exact @netsujo/agent-role-contracts@1.1.0-rc.0`, then `node node_modules/@netsujo/agent-role-contracts/examples/recovery/demo.mjs`. [validateTaskRecovery](docs/TASK-RECOVERY.md) checks declarations offline. A valid record can still require compensation. It never authorizes execution. The stable 1.0.1 examples below remain pinned.
 
 [日本語](README.ja.md)
 
@@ -312,7 +312,7 @@ The package imports no company configuration and performs no application I/O at 
 
 ## Install
 
-**Stable release: `1.0.1` (npm `latest`).** This README ships inside that package; `1.0.0` is the previous stable release. Pin the exact version for reproducible installations:
+**Stable release: `1.0.1` (npm `latest`).** This README describes the `1.1.0-rc.0` candidate, not the published `1.0.1` package; `1.0.1` is the stable release and `1.0.0` the previous one. Pin the exact version for reproducible installations:
 
 ```sh
 npm view @netsujo/agent-role-contracts dist-tags --json
