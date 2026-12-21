@@ -17,7 +17,12 @@ import {scenarios,makeScenario} from '../examples/cross-domain/scenarios.mjs';
 
 const HAS_SQLITE=await import('node:sqlite').then(()=>true,()=>false);
 // Tests that open a real peer need node:sqlite. Without it they are explicitly skipped, never silently passed.
-const sq=(name,fn)=>HAS_SQLITE?test(name,fn):test(name,{skip:'node:sqlite unavailable on this Node build'},fn);
+const sq=(name,a,b)=>{
+  const [opts,fn]=typeof a==='function'?[{},a]:[a,b]; // (name,fn) or (name,opts,fn); the function is always passed on
+  if(typeof fn!=='function')throw new TypeError('sq: test function missing for '+name);
+  const skip=!HAS_SQLITE?'node:sqlite unavailable on this Node build':opts.skip||false;
+  return test(name,{...opts,skip},fn);
+};
 const dg=t=>'sha256:'+createHash('sha256').update(t).digest('hex');
 const PAYLOAD='synthetic-payload-1';
 const withPayload=p=>(task,action)=>{action.parameters.payload_digest=dg(p);};
@@ -173,7 +178,7 @@ sq('missing store is not recreated; wrong identity refused',async()=>{
   P.A.close();
   await assert.rejects(openPeer({path:join(P.d,'nope.db'),id:'A',scope:'scope-1'}),/PEER_STORE_MISSING/);
   await assert.rejects(openPeer({path:join(P.d,'A.db'),id:'B',scope:'scope-1'}),/PEER_IDENTITY/);
-  // the failed open released its handle: the file can be renamed away and back
+  // rename round-trip is a smoke check only: it does not prove the handle was released (POSIX can rename open files)
   renameSync(join(P.d,'A.db'),join(P.d,'A.moved'));renameSync(join(P.d,'A.moved'),join(P.d,'A.db'));
   await assert.rejects(openPeer({path:join(P.d,'A.db'),id:'A',scope:'scope-1',init:true}),/PEER_EXISTS/);
 });
@@ -564,7 +569,7 @@ sq('init creates the store exclusively with mode 0600 and never overwrites an ex
 sq('POSIX: failure to restrict the key store stops init; nothing is deleted or recreated',{skip:!POSIX&&'POSIX only'},patched('chmodSync',()=>()=>{throw new Error('EPERM');},async()=>{
   const d=storeDir();const path=join(d,'X.db');
   await assert.rejects(openPeer({path,id:'X',scope:'scope-1',init:true}),/PEER_PERMISSIONS/);
-  assert.equal(existsSync(path),true); // no automatic deletion; the handle was released so it can be moved
+  assert.equal(existsSync(path),true); // no automatic deletion; the file is left for the host
   renameSync(path,join(d,'moved.db'));
 }));
 sq('POSIX: store in a directory other users can write to, or a symlinked store, is refused',{skip:!POSIX&&'POSIX only'},async()=>{
@@ -593,7 +598,7 @@ sq('existing store swapped for another file between claim and open fails closed 
   try{await assert.rejects(openPeer({path,id:'X',scope:'scope-1'}),/PEER_STORE_CHANGED/);}
   finally{fs.lstatSync=real;syncBuiltinESMExports();}
   assert.equal(swap.done,true);
-  renameSync(path,join(d,'swapped.db')); // handle released: the file can be moved
+  renameSync(path,join(d,'swapped.db')); // smoke check only; rename succeeding does not prove the handle was released
 });
 sq('existing store deleted between claim and open: SQLite creates an empty file, which is refused and left for the host',{skip:!POSIX&&'POSIX only'},async()=>{
   const d=storeDir();const path=join(d,'X.db');

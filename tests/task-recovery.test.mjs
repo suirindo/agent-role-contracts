@@ -96,12 +96,31 @@ for(const [name,mutate,state] of [
  ['wrong digest',x=>x.history[0].observation.subject_digest='sha256:'+'0'.repeat(64),'HOLD'],
  ['unsafe counter',x=>x.anchor.current=2**53,'INVALID']
 ])test(name,async()=>{const x=await fresh();observe(x,[A]);mutate(x);await verify(x,state);});
-test('duplicate keys, nontext and size limits',async()=>{
+test('duplicate keys and nontext inputs are invalid',async()=>{
   const x=await fresh();
-  for(const bad of ['{"x":1,"x":2}',{},' '.repeat(1048577)]){
+  for(const bad of ['{"x":1,"x":2}',{}]){
     const r=await validateTaskRecovery(bundle,bad,JSON.stringify(x.history));
     assert.equal(r.state,'INVALID');assert.equal(r.execution_authorized,false);
   }
+});
+test('size limit: otherwise valid JSON padded with whitespace past 1 MiB is refused for size',async()=>{
+  const x=await fresh();
+  const anchor=JSON.stringify(x.anchor),history=JSON.stringify(x.history);
+  const base=await validateTaskRecovery(bundle,anchor,history);
+  assert.equal(base.state,'APPLY_DECLARED'); // the unpadded input is valid
+  const MAX=1048576;
+  const pad=s=>s+' '.repeat(MAX+1-s.length);
+  assert.doesNotThrow(()=>JSON.parse(pad(anchor))); // still valid JSON
+  for(const [label,a,h] of [['anchor',pad(anchor),history],['history',anchor,pad(history)]]){
+    const r=await validateTaskRecovery(bundle,a,h);
+    assert.equal(r.state,'INVALID',label);assert.equal(r.reason,'RECOVERY_INPUT',label);
+    assert.equal(r.execution_authorized,false,label);
+    assert.deepEqual(r.errors.map(e=>e.code),['INPUT_TOO_LARGE'],label);
+    assert.equal(r.errors[0].path,label);
+  }
+  // exactly at the limit is accepted (boundary is the size, not the whitespace)
+  const exact=anchor+' '.repeat(MAX-anchor.length);
+  assert.equal((await validateTaskRecovery(bundle,exact,history)).state,'APPLY_DECLARED');
 });
 test('invalid correction exposes no subsequent evidence token',async()=>{
   const x=await fresh();observe(x,[B]);await propose(x,'compensate',B);

@@ -33,7 +33,7 @@ In case B, ARC flags `config/release.json` and reports `TASK_WRITE_SCOPE_OUTSIDE
 
 ## Full output
 
-This is the output of the current candidate (`1.1.0-rc.0`), not of the pinned commit. The pinned version above is `1.0.1`.
+This is the output of the pinned commit above, which is ARC `1.0.1`. The only difference in the current candidate (`1.1.0-rc.0`, unpublished `next`) is the version in the "Checked by ARC" line.
 
 ```text
 ARC #130 demo: unit tests pass, the scope check still flags the extra file.
@@ -52,7 +52,7 @@ Case B: same patch + one out-of-scope edit
 
 Result: tests passed in both cases; ARC flagged 1 path in case B: config/release.json
 Demo complete: every observed result matched the expectation (demo exit 0).
-Checked by ARC 1.1.0-rc.0: each path this demo listed from Git, against the declared authority.
+Checked by ARC 1.0.1: each path this demo listed from Git, against the declared authority.
 Not checked: code correctness, who made the change, or whether any write was blocked.
 ```
 

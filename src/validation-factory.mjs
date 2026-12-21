@@ -18,7 +18,8 @@ const issue=(code,path,message)=>({code,path,message});
  * fails (codes such as INPUT_NOT_JSON_TEXT, INPUT_TOO_LARGE, JSON_INVALID,
  * INPUT_NODE_LIMIT, NONFINITE_NUMBER, UNSAFE_INTEGER, RESERVED_JSON_KEY or a
  * schema code) and `{value,errors}` otherwise. It never throws for bad input.
- * Member order in the text does not affect the result.
+ * Member order in the text does not change whether the input is valid; the order
+ * of multiple errors and of enumerated values depends on the input.
  */
 function read(text,schema,label) {
  if(typeof text!=='string') return {errors:[issue('INPUT_NOT_JSON_TEXT',label,'Pass a JSON string, not an object or executable configuration')]};

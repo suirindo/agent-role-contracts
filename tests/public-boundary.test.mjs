@@ -47,13 +47,17 @@ test('G3 public candidate exports and schema totals remain additive', async () =
   assert.equal(schemas['task-lifecycle'].properties.schema_version.const, '0.4');
 });
 
-test('recovery validator and runtime stay off the root and /core surfaces', async () => {
+test('validateTaskRecovery is public on root and /core (same function); runtime exports stay off both', async () => {
   const core = await import('../src/core.mjs');
   const root = await import('../src/index.mjs');
   const rt = await import('../src/runtime-recovery.mjs');
+  assert.equal(typeof core.validateTaskRecovery, 'function');
+  assert.equal(root.validateTaskRecovery, core.validateTaskRecovery);
   for (const name of ['validateTaskRecovery', 'describeTaskRecovery']) {
     assert.equal(name in rt, false, name);
   }
+  assert.equal('describeTaskRecovery' in core, false);
+  assert.equal('describeTaskRecovery' in root, false);
   for (const name of Object.keys(rt)) {
     assert.equal(name in core, false, 'core leaks ' + name);
     assert.equal(name in root, false, 'root leaks ' + name);
