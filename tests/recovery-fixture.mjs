@@ -20,11 +20,14 @@ export async function propose(x,kind,target,change=()=>{}){
   x.history.push({task,action,binding,phase:'proposed'});
   return subject_digest;
 }
-export function observe(x,targets,status='committed'){
+// A synthetic settlement digest. Real ones come from assessEvidence (see recovery-runtime.test.mjs).
+export const SETTLED='sha256:'+'5'.repeat(64);
+export function observe(x,targets,status='committed',settlement_digest=targets.length?undefined:SETTLED){
   const s=x.history.at(-1);
   x.anchor.submitted=x.history.length;
   s.phase='observed';
   s.observation={operation_id:x.anchor.operation_id,subject_digest:s.binding.subject_digest,
-    source:'store',complete:true,status,revision:++x.anchor.current,targets};
+    source:'store',complete:true,status,revision:++x.anchor.current,targets,
+    ...(settlement_digest===undefined?{}:{settlement_digest})};
 }
 export const check=x=>validateTaskRecovery(bundle,JSON.stringify(x.anchor),JSON.stringify(x.history));

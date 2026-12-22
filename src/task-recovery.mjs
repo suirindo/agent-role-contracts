@@ -26,6 +26,8 @@ const step = record({
   phase:{enum:['proposed','submitted','observed']}
 });
 step.properties.receipt = record({subject_digest:digest, target:id, source:id});
+// Digest of the settlement evidence behind a zero-effect observation. Declared here, verified by the host or ./runtime/recovery.
+observation.properties.settlement_digest = digest;
 step.properties.observation = observation;
 const historySchema = {type:'array',minItems:1,maxItems:3,items:step};
 
@@ -95,10 +97,12 @@ export async function validateTaskRecovery(bundleJson, anchorJson, historyJson) 
     rev=o.revision;
     if(o.status==='aborted') {
       if(s.receipt || o.targets.length || expected!=='apply') return hold('AMBIGUOUS_ABORT',path);
+      if(!o.settlement_digest) return hold('SETTLEMENT_REQUIRED',path+'/settlement_digest');
       expected='retry';
     } else if(expected==='compensate') {
       if(o.targets.length || (s.receipt && s.receipt.target!==target))
         return hold('CLEANUP_UNCONFIRMED',path);
+      if(!o.settlement_digest) return hold('SETTLEMENT_REQUIRED',path+'/settlement_digest');
       target=anchor.target;
       expected='retry';
     } else {

@@ -10,16 +10,17 @@ import { dirname, resolve } from 'node:path';
 import { canonical } from './schema.mjs';
 import { parseJsonRejectDuplicateKeys } from './strict-json.mjs';
 import { validateTaskRecovery } from './task-recovery.mjs';
+import { MAX_INPUT_BYTES } from './validation.mjs';
 
-const PLAN = 'recovery-dispatch/0.1', EVIDENCE = 'recovery-evidence/0.1', BALLOT = 'arc-recovery-ballot/0.1';
+const PLAN = 'recovery-dispatch/0.2', EVIDENCE = 'recovery-evidence/0.2', BALLOT = 'arc-recovery-ballot/0.1';
 const ID = /^[a-zA-Z0-9][a-zA-Z0-9_./-]{0,127}$/, DIGEST = /^sha256:[a-f0-9]{64}$/, NONCE = /^[a-f0-9]{32,128}$/;
 const PLAN_KEYS = ['schema','scope','operation_id','target','generation','subject_digest','payload_digest','owner',
-  'nonce','authority_ref','prior_authority_ref','prior_digest','anchor_digest'];
+  'nonce','authority_ref','prior_authority_ref','prior_digest','settlement_digest','anchor_digest'];
 const digestOf = text => 'sha256:' + createHash('sha256').update(text).digest('hex');
 
 const NEXT = {
   FROZEN: 'Plan frozen. It is data, not permission. Collect two SEND ballots for exactly this plan, then call sendOnce on the owner peer. Never edit the plan by hand.',
-  NOT_EXECUTED: 'Old generation is closed and not executed. This is not permission and nothing continues automatically. Generation 2 is manual: obtain a fresh independent approval (new authority_ref, new nonce), build the generation-2 plan from the real retry history and the old plan, collect CLOSE ballots from two voters naming exactly that plan, then SEND ballots. Never resend generation 1.',
+  NOT_EXECUTED: 'Old generation is closed and not executed. This is not permission and nothing continues automatically. Generation 2 is manual: record the abort with exactly this settlement_digest, obtain a fresh independent approval (new authority_ref), build the generation-2 plan from that history, the old plan and the same inquiry nonce, collect CLOSE ballots from two voters naming exactly that plan, then SEND ballots. Never resend generation 1.',
   OWNER_MISMATCH: 'Run the gate on the peer named as owner in the frozen plan.',
   PAYLOAD_MISMATCH: 'Do not send. Rebuild the plan from the approved payload.',
   PLAN_INVALID: 'Do not send. The plan is not canonical or not for this peer scope. Rebuild it with createDispatchPlan.',
@@ -30,15 +31,18 @@ const NEXT = {
   PIN_INVALID: 'Pin refused. The ring must hold three distinct Ed25519 keys including this peer\'s own key under its own id, plus a settlement key that is none of them.',
   PIN_CONFLICT: 'Pin refused. This peer was already pinned differently. Pins are fixed once and never overwritten.',
   HANDLER_INVALID: 'Pass authority and transport as functions. Nothing was consumed.',
-  ARG_REJECTED: 'Remove the rejected argument. Trust anchors are pinned once per peer and time comes from the host clock function. Nothing is overridden per call.',
+  ARG_REJECTED: 'Remove the rejected argument. Trust anchors are pinned once per peer and cannot be passed per call. Pass time only as the host clock function.',
   GRANT_QUORUM: 'Collect two independent ballots for exactly this plan. Do not send meanwhile.',
   FENCE_QUORUM: 'Close the previous generation on two voters with fresh independent evidence first.',
   AUTHORITY: 'Obtain a current independent approval bound to this exact plan_digest. Do not send meanwhile.',
   RIGHT_UNAVAILABLE: 'The one send right is spent or closed. Inspect the receiver independently. Never resend.',
   SEND_IN_FLIGHT: 'The old owner\'s send is still in flight: the right is consumed and the transport has not finished. Do not close and do not reissue. Wait for an independent inspection to settle it.',
   SEND_UNKNOWN: 'Delivery is unknown. Do not resend. Collect sealed independent evidence, then reissue manually as a new generation.',
-  ALREADY_EFFECTIVE: 'The effect exists. Do not resend.',
-  WRONG_EFFECT: 'Route to compensation review. Do not resend.',
+  OLD_PATH_OPEN: 'The right was used and nothing was found yet, so the old send may still arrive. Do not record an abort and do not reissue. The settlement witness must sign that the old sender is stopped and its path is fenced.',
+  ABORT_UNBOUND: 'This is not the settlement evidence that the recorded abort and its approval cite. Do not send. Present that exact evidence, or start a new inquiry and obtain a new approval.',
+  ALREADY_EFFECTIVE: 'The effect exists. Record it as observed, never as aborted. Do not resend.',
+  WRONG_EFFECT: 'A different effect was found at the approved target. Route to compensation review. Do not resend.',
+  WRONG_TARGET: 'An effect was found at a target that was not approved. Route to compensation review. Do not resend.',
   EVIDENCE_CONFLICT: 'Evidence conflicts. Do not resend and do not close. Investigate the receiver independently.',
   EVIDENCE: 'Obtain complete, fresh, matching evidence from the old owner and the independent settlement witness, with the old path drained. Do not resend meanwhile.',
   PREVIOUS_GENERATION_NOT_CLOSED: 'This voter has not closed the previous generation for exactly this plan. Do not vote SEND yet.',
@@ -68,10 +72,10 @@ function der(pem) {
 /** Exactly three distinct Ed25519 voters. */
 function normalizeRing(ring) {
   if (!ring || typeof ring !== 'object' || Array.isArray(ring)) return null;
-  const ids = Object.keys(ring);
-  const keys = ids.map(i => der(ring[i]));
+  const ids = Object.keys(ring), pems = ids.map(i => ring[i]); // each value is read once
+  const keys = pems.map(der);
   if (ids.length !== 3 || ids.some(i => !ID.test(i)) || keys.includes(null) || new Set(keys).size !== 3) return null;
-  return Object.fromEntries(ids.map(i => [i, ring[i]]));
+  return Object.fromEntries(ids.map((i, n) => [i, pems[n]]));
 }
 function ballotText(voter, plan, choice, digest, successor) {
   return canonical([BALLOT, voter, plan.scope, plan.operation_id, plan.generation, choice, digest, successor]);
@@ -90,17 +94,18 @@ function countQuorum(ballots, ring, plan, choice, digest, successor) {
 }
 
 export function parsePlan(planJson) {
+  if (typeof planJson !== 'string' || planJson.length > MAX_INPUT_BYTES) return null;
   let p;
   try { p = parseJsonRejectDuplicateKeys(planJson); } catch { return null; }
-  if (typeof planJson !== 'string' || !p || typeof p !== 'object' || Array.isArray(p)) return null;
+  if (!p || typeof p !== 'object' || Array.isArray(p)) return null;
   const keys = Object.keys(p);
   if (keys.length !== PLAN_KEYS.length || PLAN_KEYS.some(k => !Object.hasOwn(p, k)) || p.schema !== PLAN) return null;
   const g = p.generation;
   const ok = [p.scope, p.operation_id, p.target, p.owner, p.authority_ref].every(v => typeof v === 'string' && ID.test(v)) &&
     Number.isInteger(g) && g >= 1 && g <= 2 && typeof p.nonce === 'string' && NONCE.test(p.nonce) &&
     [p.subject_digest, p.payload_digest, p.anchor_digest].every(v => typeof v === 'string' && DIGEST.test(v)) &&
-    (g === 1 ? p.prior_digest === null && p.prior_authority_ref === null
-      : typeof p.prior_digest === 'string' && DIGEST.test(p.prior_digest) && typeof p.prior_authority_ref === 'string' &&
+    (g === 1 ? p.prior_digest === null && p.prior_authority_ref === null && p.settlement_digest === null
+      : [p.prior_digest, p.settlement_digest].every(v => typeof v === 'string' && DIGEST.test(v)) && typeof p.prior_authority_ref === 'string' &&
         ID.test(p.prior_authority_ref) && p.prior_authority_ref !== p.authority_ref);
   return ok && canonical(p) === planJson ? { plan: p, digest: digestOf(planJson) } : null;
 }
@@ -121,26 +126,27 @@ function linkFailures(o, s, oldDigest) {
 /**
  * Freeze one dispatch plan from a declared recovery state (G1 + validateTaskRecovery).
  * APPLY_DECLARED gives generation 1. RETRY_DECLARED gives generation 2 and needs the
- * previous plan and its authority_ref. The plan is data, never permission. The approved
+ * previous plan, its authority_ref and the inquiry nonce of the settlement evidence. The plan carries the
+ * settlement digest that the retry history cites. The plan is data, never permission. The approved
  * action must carry parameters.payload_digest so the payload is bound to the G1 subject digest.
  */
 export async function createDispatchPlan({ bundle, anchor, history, payload, scope, owner, nonce, authority_ref, prior = null, prior_authority_ref = null }) {
   let report;
   try { report = await validateTaskRecovery(bundle, anchor, history); } catch { return hold('RECOVERY_STATE', { recovery_state: 'INVALID' }); }
   if (!['APPLY_DECLARED', 'RETRY_DECLARED'].includes(report.state)) {
-    return hold(report.state === 'REVIEW_COMPENSATION' ? 'WRONG_EFFECT' : 'RECOVERY_STATE', { recovery_state: report.state });
+    return hold(report.state === 'REVIEW_COMPENSATION' ? 'WRONG_TARGET' : 'RECOVERY_STATE', { recovery_state: report.state });
   }
   if (typeof payload !== 'string') return hold('PAYLOAD_MISMATCH');
   const a = parseJsonRejectDuplicateKeys(anchor), h = parseJsonRejectDuplicateKeys(history);
   if (h.at(-1)?.action?.parameters?.payload_digest !== digestOf(payload)) return hold('PAYLOAD_MISMATCH');
   const generation = report.state === 'APPLY_DECLARED' ? 1 : 2;
-  let link = { prior_authority_ref: null, prior_digest: null }, old = null;
+  let link = { prior_authority_ref: null, prior_digest: null, settlement_digest: null }, old = null;
   if (generation === 1) {
     if (prior !== null || prior_authority_ref !== null) return hold('PLAN_INVALID');
   } else {
     old = typeof prior === 'string' && typeof prior_authority_ref === 'string' ? parsePlan(prior) : null;
     if (!old) return hold('PLAN_LINK', { link_failures: ['prior_plan'], send_right: 'UNCHANGED' });
-    link = { prior_authority_ref, prior_digest: old.digest };
+    link = { prior_authority_ref, prior_digest: old.digest, settlement_digest: h.at(-2).observation.settlement_digest };
   }
   const plan = { schema: PLAN, scope, operation_id: a.operation_id, target: a.target, generation,
     subject_digest: a.grants.at(-1), payload_digest: digestOf(payload), owner, nonce, authority_ref, ...link,
@@ -172,19 +178,28 @@ function openEvidence(att, pub, role) {
   } catch { return null; }
 }
 const RIGHT_STATES = ['closed', 'attempting', 'unknown', 'delivered'];
+/** One effect the settlement witness found: exactly { target, payload_digest }. */
+const isEffect = x => !!x && typeof x === 'object' && !Array.isArray(x) && Object.keys(x).length === 2 &&
+  typeof x.target === 'string' && ID.test(x.target) && typeof x.payload_digest === 'string' && DIGEST.test(x.payload_digest);
 
 /**
  * Decide, from the pinned trust anchors, whether the old generation did or did not take effect.
  * pins = { ring, settlement }. The sender witness is the old owner's pinned ring key; the settlement
  * witness is a separate pinned key. Pure and read-only: it changes no right.
+ *
+ * First pass the inquiry `nonce` without a successor: the answer decides what the history may record, and
+ * only a proven zero returns the settlement_digest an abort must cite. Later pass the `successor` plan,
+ * which reuses that nonce; its settlement_digest must then be the digest of this very evidence.
  */
-export function assessEvidence({ old, successor, sender, settlement, pins, now }) {
+export function assessEvidence({ old, successor = null, nonce = null, sender, settlement, pins, now }) {
   const none = { send_right: 'UNCHANGED' };
   const ev = (missing, extra = {}) => hold('EVIDENCE', { missing, ...none, ...extra });
-  const op = parsePlan(old), sp = parsePlan(successor);
-  if (!op || !sp) return hold('PLAN_LINK', { link_failures: ['plan_parse'], ...none });
-  const o = op.plan, s = sp.plan;
-  const bad = linkFailures(o, s, op.digest);
+  const inquiry = successor === null && typeof nonce === 'string' && NONCE.test(nonce);
+  const op = parsePlan(old), sp = inquiry ? null : parsePlan(successor);
+  if (!op || (!inquiry && (!sp || nonce !== null))) return hold('PLAN_LINK', { link_failures: ['plan_parse'], ...none });
+  const o = op.plan, asked = inquiry ? nonce : sp.plan.nonce;
+  const bad = !inquiry ? linkFailures(o, sp.plan, op.digest)
+    : [o.generation !== 1 && 'generation', nonce === o.nonce && 'nonce_reused'].filter(Boolean);
   if (bad.length) return hold('PLAN_LINK', { link_failures: bad, ...none });
   const ring = normalizeRing(pins?.ring), sd = der(pins?.settlement);
   if (!ring || !sd || !Object.hasOwn(ring, o.owner) || Object.keys(ring).some(i => der(ring[i]) === sd)) return ev(['pinned_witnesses']);
@@ -194,29 +209,37 @@ export function assessEvidence({ old, successor, sender, settlement, pins, now }
   if (missing.length) return ev(missing);
   for (const e of [a, b]) {
     if (e.scope !== o.scope || e.operation_id !== o.operation_id || e.generation !== o.generation || e.plan_digest !== op.digest ||
-        e.payload_digest !== o.payload_digest) return ev(['matching_evidence']);
-    if (e.nonce !== s.nonce) return ev(['fresh_inquiry_nonce']);
+        e.target !== o.target || e.payload_digest !== o.payload_digest) return ev(['matching_evidence']);
+    if (e.nonce !== asked) return ev(['fresh_inquiry_nonce']);
     if (!Number.isInteger(e.expires_at) || e.expires_at <= now) return ev(['unexpired_evidence']);
   }
   if (a.closed !== true || typeof a.consumed !== 'boolean' || !RIGHT_STATES.includes(a.right_state) ||
       a.consumed !== (a.right_state !== 'closed')) return ev(['sender_closed_and_consumption_known']);
+  const open = [b.sender_stopped !== true && 'sender_stopped', b.fenced !== true && 'sender_path_fenced'].filter(Boolean);
   if (a.right_state === 'attempting') {
     // The right stays 'attempting' (it is never rewritten). The only way past it is the pinned settlement
     // witness's signed statement that the old send process is stopped AND the old send path is irreversibly
     // fenced, on top of sealed and drained. Whether that is really true is the independent witness's duty.
-    const gap = [b.closed !== true && 'settlement_sealed', b.drained !== true && 'old_path_drained',
-      b.sender_stopped !== true && 'sender_stopped', b.fenced !== true && 'sender_path_fenced'].filter(Boolean);
+    const gap = [b.closed !== true && 'settlement_sealed', b.drained !== true && 'old_path_drained', ...open].filter(Boolean);
     if (gap.length) return hold('SEND_IN_FLIGHT', { missing: ['send_settled', ...gap], right_state: 'attempting', ...none });
   }
   if (b.closed !== true) return ev(['settlement_sealed']);
   if (b.drained !== true) return ev(['old_path_drained']);
-  if (!Array.isArray(b.found) || b.found.some(x => typeof x !== 'string' || !DIGEST.test(x))) return ev(['settlement_found_list']);
-  const same = b.found.filter(x => x === o.payload_digest).length;
+  if (!Array.isArray(b.found) || !b.found.every(isEffect)) return ev(['settlement_found_list']);
+  if (!Number.isInteger(b.queries) || b.queries < 1 || !Number.isInteger(b.cutoff) || b.cutoff > now) return ev(['settlement_query_record']);
+  if (b.found.some(x => x.target !== o.target)) return decide('REVIEW_COMPENSATION', 'WRONG_TARGET', { assessed: 'CONFLICT', ...none });
+  const same = b.found.filter(x => x.payload_digest === o.payload_digest).length;
   if (b.found.length !== same) return decide('REVIEW_COMPENSATION', 'WRONG_EFFECT', { assessed: 'CONFLICT', ...none });
   if (same > 1 || (same === 1 && !a.consumed)) return hold('EVIDENCE_CONFLICT', { assessed: 'CONFLICT', ...none });
   if (same === 1) return decide('NO_RESEND', 'ALREADY_EFFECTIVE', { assessed: 'FOUND', ...none });
   if (a.right_state === 'delivered') return hold('EVIDENCE_CONFLICT', { assessed: 'CONFLICT', missing: ['delivered_but_not_found'], ...none });
-  return decide('REISSUE_CONFIRMED', 'NOT_EXECUTED', { assessed: 'REISSUE', ...none });
+  // Zero found. One empty query is not proof, and a right that was used may still arrive late: absence counts
+  // only after a repeated query and, unless the right was never used, a signed stop and fence of the old path.
+  if (b.queries < 2) return ev(['settlement_requery']);
+  if (a.right_state !== 'closed' && open.length) return hold('OLD_PATH_OPEN', { missing: open, right_state: a.right_state, ...none });
+  const settlement_digest = digestOf(settlement.payload);
+  if (!inquiry && sp.plan.settlement_digest !== settlement_digest) return hold('ABORT_UNBOUND', { missing: ['settlement_cited_by_history'], ...none });
+  return decide('REISSUE_CONFIRMED', 'NOT_EXECUTED', { assessed: 'REISSUE', settlement_digest, ...none });
 }
 
 async function loadSqlite() {
@@ -383,7 +406,7 @@ function buildPeer(db, { path, id, scope, init }) {
     voteClose({ old, successor, sender, settlement, clock, ...extra }) {
       if (rejected(extra).length || Object.keys(extra).length) return refuse('ARG_REJECTED', { rejected: Object.keys(extra) });
       if (!pins) return refuse('PIN_MISSING');
-      const verdict = assessEvidence({ old, successor, sender, settlement, pins, now: clockNow(clock) });
+      const verdict = assessEvidence({ old, successor, sender, settlement, pins, now: clockNow(clock) }); // never an inquiry
       if (verdict.assessed !== 'REISSUE') return { ...verdict, ok: false };
       const p = parsePlan(old), n = parsePlan(successor);
       if (p.plan.scope !== scope) return refuse('PLAN_INVALID');
@@ -412,7 +435,7 @@ function buildPeer(db, { path, id, scope, init }) {
       });
       if (row.digest !== p.digest) return null;
       return signEvidence(me.priv, { role: 'sender', scope, operation_id: p.plan.operation_id, generation: p.plan.generation,
-        plan_digest: p.digest, payload_digest: p.plan.payload_digest, nonce, expires_at, closed: true,
+        target: p.plan.target, plan_digest: p.digest, payload_digest: p.plan.payload_digest, nonce, expires_at, closed: true,
         consumed: row.state !== 'closed', right_state: row.state });
     },
     /**
@@ -421,7 +444,10 @@ function buildPeer(db, { path, id, scope, init }) {
      * The host callback gets {plan_digest, authority_ref, operation_id, generation, target} and must return
      * {current:true, authority_ref, plan_digest} for exactly this plan. The host must also bind the real
      * destination of `transport` to the plan target; ARC cannot see where the transport goes.
-     * The durable right is consumed (committed, fsynced) before the transport is called.
+     * The durable right is consumed (committed, fsynced) before the transport is called. That row is the
+     * dispatch record: `submitted` in the result is the value for anchor.submitted, also when the same call
+     * is repeated after a crash (it then reports the spent right and sends nothing). The transport gets the
+     * operation ID as idempotency_key, the same for both generations, so a receiver can deduplicate.
      */
     async sendOnce(args) {
       const { plan: planJson, payload, grant, fence = [], old = null, evidence = null, declared, authority, transport, clock, ...extra } = args ?? {};
@@ -474,15 +500,22 @@ function buildPeer(db, { path, id, scope, init }) {
         if (db.prepare("SELECT 1 FROM votes WHERE op=? AND gen=? AND choice='CLOSE'").get(plan.operation_id, plan.generation)) return false;
         return db.prepare("INSERT OR IGNORE INTO rights VALUES(?,?,'attempting',?)").run(plan.operation_id, plan.generation, digest).changes === 1;
       });
-      if (!won) return hold('RIGHT_UNAVAILABLE', { operation_id: plan.operation_id, generation: plan.generation, send_right: 'SPENT_OR_CLOSED' });
-      const meta = { operation_id: plan.operation_id, generation: plan.generation, idempotency_key: digest, target: plan.target };
-      const mark = state => { try { tx(() => db.prepare('UPDATE rights SET state=? WHERE op=? AND gen=? AND state=\'attempting\'').run(state, plan.operation_id, plan.generation)); } catch { /* stays attempting = unknown */ } };
-      try { await transport(payload, meta); } catch {
-        mark('unknown');
-        return decide('SEND_UNKNOWN', 'SEND_UNKNOWN', { operation_id: plan.operation_id, generation: plan.generation, send_right: 'CONSUMED' });
+      const before = parseJsonRejectDuplicateKeys(declared.anchor).submitted; // already validated above
+      if (!won) {
+        const row = db.prepare('SELECT * FROM rights WHERE op=? AND gen=?').get(plan.operation_id, plan.generation);
+        return hold('RIGHT_UNAVAILABLE', { operation_id: plan.operation_id, generation: plan.generation, send_right: 'SPENT_OR_CLOSED',
+          right_state: row?.state ?? 'closed', ...(row && row.digest !== digest ? { right_plan: 'OTHER' } : { submitted: before + (row && row.state !== 'closed' ? 1 : 0) }) });
       }
-      mark('delivered');
-      return decide('SENT', 'TRANSPORT_RETURNED', { operation_id: plan.operation_id, generation: plan.generation, plan_digest: digest, send_right: 'CONSUMED',
+      const submitted = before + 1;
+      const meta = { operation_id: plan.operation_id, generation: plan.generation, idempotency_key: plan.operation_id, target: plan.target };
+      // Returns the state the store really holds: if the update fails the right stays 'attempting'.
+      const mark = state => { try { tx(() => db.prepare('UPDATE rights SET state=? WHERE op=? AND gen=? AND state=\'attempting\'').run(state, plan.operation_id, plan.generation)); return state; } catch { return 'attempting'; } };
+      try { await transport(payload, meta); } catch {
+        const right_state = mark('unknown');
+        return decide('SEND_UNKNOWN', 'SEND_UNKNOWN', { operation_id: plan.operation_id, generation: plan.generation, send_right: 'CONSUMED', right_state, submitted });
+      }
+      const right_state = mark('delivered');
+      return decide('SENT', 'TRANSPORT_RETURNED', { operation_id: plan.operation_id, generation: plan.generation, plan_digest: digest, send_right: 'CONSUMED', right_state, submitted,
         next_action: 'Confirm the effect from an independent read-back. Do not resend.' });
     },
     close() { db.close(); }

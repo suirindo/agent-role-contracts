@@ -5,6 +5,8 @@ import {syncBuiltinESMExports} from 'node:module';
 import {generateKeyPairSync} from 'node:crypto';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {spawn} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
 import {bundle,start,propose,observe,A} from './recovery-fixture.mjs';
 import {assessEvidence,createDispatchPlan,generateWitness,newNonce,openPeer as openPeerRaw,parsePlan,signEvidence} from '@netsujo/agent-role-contracts/runtime/recovery';
@@ -71,7 +73,7 @@ sq('happy path sends once; duplicate and restart cannot send again; pin survives
   const P=await peers();const {x,r}=await plan1('op-h');const s=sender();
   const args={plan:r.plan,declared:declared(x),payload:PAYLOAD,grant:grant(P,r.plan),authority:approve('auth-1'),transport:s.transport};
   const a=await P.A.sendOnce(args);assert.equal(a.state,'SENT');assert.equal(a.exactly_once_claimed,false);assert.equal(s.calls.length,1);
-  assert.equal(s.calls[0][1].idempotency_key,r.plan_digest);
+  assert.equal(s.calls[0][1].idempotency_key,'op-h');
   assert.equal((await P.A.sendOnce(args)).reason,'RIGHT_UNAVAILABLE');
   P.A.close();
   const again=await openPeer({path:join(P.d,'A.db'),id:'A',scope:'scope-1'});
@@ -183,24 +185,31 @@ sq('missing store is not recreated; wrong identity refused',async()=>{
   await assert.rejects(openPeer({path:join(P.d,'A.db'),id:'A',scope:'scope-1',init:true}),/PEER_EXISTS/);
 });
 
-// ---- takeover: the real flow apply -> send -> aborted -> retry -> generation 2
-async function world(P,op,{lost=true,gate=null,seen=null}={}){
+// ---- takeover: the real flow apply -> send -> settlement evidence -> aborted -> retry -> generation 2
+const STOP={sender_stopped:true,fenced:true};
+const effect=(payload_digest,target=A)=>({target,payload_digest});
+// The inquiry nonce is chosen first. The successor plan reuses it, so no evidence has to be predicted.
+async function world(P,op,{lost=true,gate=null,seen=null,evidence={}}={}){
   const {x,r:r1}=await plan1(op);
   const g1=grant(P,r1.plan);
   const sending=P.A.sendOnce({plan:r1.plan,declared:declared(x),payload:PAYLOAD,grant:g1,authority:approve('auth-1'),transport:async()=>{if(seen)seen.push(1);if(gate)await gate;if(lost)throw new Error('lost');}});
   const res=gate?null:await sending;
-  observe(x,[],'aborted');
+  const inquiry=newNonce();
+  observe(x,[],'aborted',dg(settle(P,r1,inquiry,evidence).payload));
   await propose(x,'retry',A,withPayload(PAYLOAD));
   const g1Declared=declared(x);
-  const mk=async(owner='B',ref='auth-2',nonce=newNonce(),prior=r1.plan,priorRef='auth-1')=>createDispatchPlan({...g1Declared,payload:PAYLOAD,scope:'scope-1',owner,nonce,authority_ref:ref,prior,prior_authority_ref:priorRef});
+  const mk=async(owner='B',ref='auth-2',nonce=inquiry,prior=r1.plan,priorRef='auth-1')=>createDispatchPlan({...g1Declared,payload:PAYLOAD,scope:'scope-1',owner,nonce,authority_ref:ref,prior,prior_authority_ref:priorRef});
   const r2=await mk();
   return {x,r1,r2,g1,res,sending,mk,d2:g1Declared};
 }
-function evidenceFor(P,r1,r2,{found=[],closed=true,drained=true,expires=100,nonce,extra={}}={}){
-  const old=parsePlan(r1.plan);
-  const body={scope:old.plan.scope,operation_id:old.plan.operation_id,generation:1,plan_digest:old.digest,payload_digest:old.plan.payload_digest,nonce:nonce??parsePlan(r2).plan.nonce,expires_at:expires};
-  return {sender:P.A.attestSender({plan:r1.plan,nonce:body.nonce,expires_at:expires}),
-    settlement:signEvidence(P.settlement.privateKey,{role:'settlement',...body,closed,drained,found,...extra})};
+function settle(P,r1,nonce,{found=[],closed=true,drained=true,expires=100,queries=2,cutoff=5,extra=STOP}={}){
+  const {plan,digest}=parsePlan(r1.plan);
+  return signEvidence(P.settlement.privateKey,{role:'settlement',scope:plan.scope,operation_id:plan.operation_id,generation:1,
+    target:plan.target,plan_digest:digest,payload_digest:plan.payload_digest,nonce,expires_at:expires,closed,drained,found,queries,cutoff,...extra});
+}
+function evidenceFor(P,r1,r2,o={}){
+  const nonce=o.nonce??parsePlan(r2).plan.nonce;
+  return {sender:P.A.attestSender({plan:r1.plan,nonce,expires_at:o.expires??100}),settlement:settle(P,r1,nonce,o)};
 }
 const pinsOf=P=>({ring:P.ring,settlement:P.settlement.publicKey});
 const assess=(P,w,ev,now=10)=>assessEvidence({old:w.r1.plan,successor:w.r2.plan,sender:ev.sender,settlement:ev.settlement,pins:pinsOf(P),now});
@@ -246,11 +255,12 @@ sq('assess: strict evidence (drained, sealed, wrong signer, expiry, nonce, types
 sq('assess outcomes: found, wrong effect, conflict, delivered-but-absent; no resend ever',async()=>{
   const P=await peers();const w=await world(P,'op-out');const pd=parsePlan(w.r1.plan).plan.payload_digest;
   const run=found=>assess(P,w,evidenceFor(P,w.r1,w.r2.plan,{found}));
-  assert.equal(run([pd]).state,'NO_RESEND');
-  assert.equal(run(['sha256:'+'0'.repeat(64)]).state,'REVIEW_COMPENSATION');
-  assert.equal(run([pd,pd]).state,'HOLD');
-  for(const r of [run([]),run([pd]),run(['sha256:'+'0'.repeat(64)])])assert.equal(r.resend_allowed,false);
-  const ev=evidenceFor(P,w.r1,w.r2.plan,{found:[pd]});
+  const same=effect(pd),other=effect('sha256:'+'0'.repeat(64));
+  assert.equal(run([same]).state,'NO_RESEND');
+  assert.equal(run([other]).state,'REVIEW_COMPENSATION');assert.equal(run([other]).reason,'WRONG_EFFECT');
+  assert.equal(run([same,same]).state,'HOLD');
+  for(const r of [run([]),run([same]),run([other])])assert.equal(r.resend_allowed,false);
+  const ev=evidenceFor(P,w.r1,w.r2.plan,{found:[same]});
   assert.equal(closeAll(P,w,ev)[0].ok,false);
   const s=sender();
   const res=await P.B.sendOnce({plan:w.r2.plan,declared:w.d2,payload:PAYLOAD,grant:['B','C'].map(i=>P[i].voteSend(w.r2.plan).ballot),old:w.r1.plan,evidence:ev,authority:approve('auth-2'),transport:s.transport,clock:clock()});
@@ -264,7 +274,7 @@ sq('in-flight send: attest reports attempting; closure holds; the right is not e
   const P=await peers();let open;const gate=new Promise(z=>{open=z;});
   const w=await world(P,'op-fl',{gate});
   await new Promise(z=>setTimeout(z,30));
-  const ev=evidenceFor(P,w.r1,w.r2.plan);
+  const ev=evidenceFor(P,w.r1,w.r2.plan,{extra:{}});
   assert.match(ev.sender.payload,/"right_state":"attempting"/);
   const v=assess(P,w,ev);assert.equal(v.reason,'SEND_IN_FLIGHT');assert.equal(v.state,'HOLD');
   assert.equal(closeAll(P,w,ev)[0].ok,false);
@@ -320,7 +330,7 @@ sq('generation 2 link: reused authority/nonce, wrong target/payload/prior ref, w
   assert.equal(v.reason,'PLAN_LINK');assert.ok(v.link_failures.includes('target'));
 });
 sq('expiry is re-checked after the authority callback returns; evidence must include drained',async()=>{
-  const P=await peers();const w=await world(P,'op-exp');
+  const P=await peers();const w=await world(P,'op-exp',{evidence:{expires:50}});
   const ev=evidenceFor(P,w.r1,w.r2.plan,{expires:50});
   const close=closeAll(P,w,ev);assert.ok(close.every(c=>c.ok));
   let t=10;const s=sender();
@@ -371,7 +381,6 @@ if(!HAS_SQLITE){
 }
 
 // ---- dead sender: the right stays 'attempting'; only independent stopped+fenced evidence releases it
-const STOP={sender_stopped:true,fenced:true};
 // The old owner process dies (store closed, never completes) and restarts on the same store.
 async function restartOwner(P){P.A.close();P.A=await openPeer({path:join(P.d,'A.db'),id:'A',scope:'scope-1'});}
 const hang=()=>new Promise(()=>{});
@@ -380,7 +389,7 @@ sq('dead sender, HTTP already received: stopped+fenced evidence gives NO_RESEND,
   await new Promise(z=>setTimeout(z,30));assert.equal(seen.length,1);
   await restartOwner(P);
   const pd=parsePlan(w.r1.plan).plan.payload_digest;
-  const ev=evidenceFor(P,w.r1,w.r2.plan,{found:[pd],extra:STOP});
+  const ev=evidenceFor(P,w.r1,w.r2.plan,{found:[effect(pd)],extra:STOP});
   assert.match(ev.sender.payload,/"right_state":"attempting"/);
   const v=assess(P,w,ev);assert.equal(v.state,'NO_RESEND');assert.equal(v.reason,'ALREADY_EFFECTIVE');assert.equal(v.resend_allowed,false);
   const s=sender();
@@ -413,10 +422,10 @@ sq('attempting stays HOLD unless sealed, drained, stopped and fenced are all tru
   const P=await peers();const w=await world(P,'op-d3',{gate:hang()});
   await new Promise(z=>setTimeout(z,30));
   const pd=parsePlan(w.r1.plan).plan.payload_digest;
-  for(const found of [[],[pd]]){
+  for(const found of [[],[effect(pd)]]){
     const run=(o={})=>evidenceFor(P,w.r1,w.r2.plan,{found,...o});
     const cases=[
-      [run(),'sender_stopped'],
+      [run({extra:{}}),'sender_stopped'],
       [run({extra:{sender_stopped:true}}),'sender_path_fenced'],
       [run({extra:{fenced:true}}),'sender_stopped'],
       [run({extra:{sender_stopped:false,fenced:true}}),'sender_stopped'],
@@ -444,14 +453,14 @@ sq('attempting stays HOLD unless sealed, drained, stopped and fenced are all tru
   const forgedSender=P.A.attestSender({plan:w.r1.plan,nonce:parsePlan(w.r2.plan).plan.nonce,expires_at:100});
   assert.equal(assess(P,w,{sender:forgedSender,settlement:forgedSender}).state,'HOLD');
   // a live sender (in flight, no proof) is still HOLD and sendOnce of generation 2 sends nothing
-  const s=sender();const ev=evidenceFor(P,w.r1,w.r2.plan);
+  const s=sender();const ev=evidenceFor(P,w.r1,w.r2.plan,{extra:{}});
   const res=await P.B.sendOnce({plan:w.r2.plan,declared:w.d2,payload:PAYLOAD,grant:['B','C'].map(i=>P[i].voteSend(w.r2.plan).ballot),old:w.r1.plan,evidence:ev,authority:approve('auth-2'),transport:s.transport,clock:clock()});
   assert.equal(res.state,'HOLD');assert.equal(s.calls.length,0);
 });
 sq('stopped+fenced does not weaken other cases: delivered-but-absent and several matches stay HOLD',async()=>{
   const P=await peers();const w=await world(P,'op-d4',{lost:false});const pd=parsePlan(w.r1.plan).plan.payload_digest;
   assert.equal(assess(P,w,evidenceFor(P,w.r1,w.r2.plan,{extra:STOP})).reason,'EVIDENCE_CONFLICT');
-  assert.equal(assess(P,w,evidenceFor(P,w.r1,w.r2.plan,{found:[pd,pd],extra:STOP})).state,'HOLD');
+  assert.equal(assess(P,w,evidenceFor(P,w.r1,w.r2.plan,{found:[effect(pd),effect(pd)],extra:STOP})).state,'HOLD');
 });
 
 // ---- Dependency contracts pinned with concrete examples (documented at the definition sites). ----
@@ -634,4 +643,141 @@ sq('openPeer rejects non-string ids, scopes and non-boolean init with PEER_INPUT
   const missing=join(d,'missing.db');
   await assert.rejects(openPeerRaw({path:missing,id:'A',scope:'scope-1'}),/PEER_STORE_MISSING/);
   assert.equal(existsSync(missing),false);
+});
+
+// ---- Recovery conditions: what a zero, a wrong target and a lost response may and may not lead to. ----
+const inquire=(P,r1,nonce,o,now=10)=>assessEvidence({old:r1.plan,nonce,sender:P.A.attestSender({plan:r1.plan,nonce,expires_at:100}),settlement:settle(P,r1,nonce,o),pins:pinsOf(P),now});
+sq('end to end: send, independent settlement, consistent history',async()=>{
+  const P=await peers();const {x,r}=await plan1('op-e2e');const s=sender();
+  const res=await P.A.sendOnce({plan:r.plan,declared:declared(x),payload:PAYLOAD,grant:grant(P,r.plan),authority:approve('auth-1'),transport:s.transport});
+  assert.equal(res.state,'SENT');assert.equal(res.submitted,1);assert.equal(res.right_state,'delivered');
+  const v=inquire(P,r,newNonce(),{found:[effect(dg(s.calls[0][0]),s.calls[0][1].target)]});
+  assert.equal(v.state,'NO_RESEND');assert.equal(v.settlement_digest,undefined);
+  observe(x,[s.calls[0][1].target]);assert.equal(x.anchor.submitted,res.submitted);
+  const report=await core.validateTaskRecovery(bundle,JSON.stringify(x.anchor),JSON.stringify(x.history));
+  assert.equal(report.state,'CONSISTENT');assert.equal(s.calls.length,1);
+});
+sq('lost response, effect received late: one empty query holds, the next finds it, history never says aborted',async()=>{
+  const P=await peers();const {x,r}=await plan1('op-late');const received=[];
+  const args={plan:r.plan,declared:declared(x),payload:PAYLOAD,grant:grant(P,r.plan),authority:approve('auth-1'),transport:async(p,m)=>{received.push(effect(dg(p),m.target));throw new Error('response lost');}};
+  const res=await P.A.sendOnce(args);
+  assert.equal(res.state,'SEND_UNKNOWN');assert.equal(res.submitted,1);assert.equal(res.right_state,'unknown');
+  const early=inquire(P,r,newNonce(),{found:[],queries:1});
+  assert.equal(early.state,'HOLD');assert.deepEqual(early.missing,['settlement_requery']);assert.equal(early.settlement_digest,undefined);
+  const late=inquire(P,r,newNonce(),{found:received});
+  assert.equal(late.state,'NO_RESEND');assert.equal(late.settlement_digest,undefined);
+  observe(x,[A]);
+  const report=await core.validateTaskRecovery(bundle,JSON.stringify(x.anchor),JSON.stringify(x.history));
+  assert.equal(report.state,'CONSISTENT');assert.equal(JSON.stringify(x.history).includes('aborted'),false);
+  assert.equal(received.length,1);
+});
+sq('a used right with zero found is held until the old path is signed as stopped and fenced',async()=>{
+  const P=await peers();const w=await world(P,'op-zero');
+  for(const [extra,miss] of [[{},['sender_stopped','sender_path_fenced']],[{sender_stopped:true},['sender_path_fenced']],[{fenced:true},['sender_stopped']],[{sender_stopped:1,fenced:'true'},['sender_stopped','sender_path_fenced']]]){
+    const ev=evidenceFor(P,w.r1,w.r2.plan,{extra});const v=assess(P,w,ev);
+    assert.equal(v.state,'HOLD');assert.equal(v.reason,'OLD_PATH_OPEN');assert.deepEqual(v.missing,miss);
+    assert.equal(v.right_state,'unknown');assert.equal(closeAll(P,w,ev)[0].ok,false);
+  }
+  assert.equal(assess(P,w,evidenceFor(P,w.r1,w.r2.plan)).state,'REISSUE_CONFIRMED');
+});
+sq('a right that was provably never used needs no fence',async()=>{
+  const P=await peers();const {r}=await plan1('op-unused');
+  const v=inquire(P,r,newNonce(),{extra:{}});
+  assert.equal(v.state,'REISSUE_CONFIRMED');assert.match(v.settlement_digest,/^sha256:/);
+});
+sq('same payload at the wrong target is WRONG_TARGET in the runtime, the planner and the validator',async()=>{
+  const P=await peers();const w=await world(P,'op-wt');const pd=parsePlan(w.r1.plan).plan.payload_digest;
+  for(const found of [[effect(pd,'docs/b.md')],[effect(pd),effect(pd,'docs/b.md')]]){
+    const v=assess(P,w,evidenceFor(P,w.r1,w.r2.plan,{found}));
+    assert.equal(v.state,'REVIEW_COMPENSATION');assert.equal(v.reason,'WRONG_TARGET');assert.equal(v.resend_allowed,false);
+  }
+  const {x}=await plan1('op-wt2');observe(x,['docs/b.md']);
+  assert.equal((await core.validateTaskRecovery(bundle,JSON.stringify(x.anchor),JSON.stringify(x.history))).reason,'WRONG_TARGET');
+  const plan=await createDispatchPlan({...declared(x),payload:PAYLOAD,scope:'scope-1',owner:'A',nonce:newNonce(),authority_ref:'a'});
+  assert.equal(plan.state,'HOLD');assert.equal(plan.reason,'WRONG_TARGET');
+});
+sq('settlement must name the plan target, a real cutoff and well-formed effects',async()=>{
+  const P=await peers();const w=await world(P,'op-form');const pd=parsePlan(w.r1.plan).plan.payload_digest;
+  const run=o=>assess(P,w,evidenceFor(P,w.r1,w.r2.plan,o));
+  assert.deepEqual(run({extra:{...STOP,target:'docs/b.md'}}).missing,['matching_evidence']);
+  for(const o of [{cutoff:null},{cutoff:11},{cutoff:'5'},{queries:0},{queries:1.5},{queries:'2'}])assert.deepEqual(run(o).missing,['settlement_query_record'],JSON.stringify(o));
+  assert.deepEqual(run({queries:1}).missing,['settlement_requery']);
+  for(const bad of [pd,null,[],{payload_digest:pd},{target:A},{...effect(pd),note:'x'},effect('x'),effect(pd,'../x y')])
+    assert.deepEqual(run({found:[bad]}).missing,['settlement_found_list'],JSON.stringify(bad));
+});
+sq('a retry stands only on the very settlement its history cites',async()=>{
+  const P=await peers();const w=await world(P,'op-cite');
+  // same witness, same nonce, also zero found, but not the document the history and approval were built on
+  const other=evidenceFor(P,w.r1,w.r2.plan,{cutoff:6});const v=assess(P,w,other);
+  assert.equal(v.state,'HOLD');assert.equal(v.reason,'ABORT_UNBOUND');
+  const close=closeAll(P,w,other);assert.ok(close.every(c=>!c.ok));
+  // a later settlement that found the effect always wins over a recorded abort
+  assert.equal(assess(P,w,evidenceFor(P,w.r1,w.r2.plan,{found:[effect(parsePlan(w.r1.plan).plan.payload_digest)]})).state,'NO_RESEND');
+  const good=closeAll(P,w,evidenceFor(P,w.r1,w.r2.plan)).map(c=>c.ballot);const s=sender();
+  const args={plan:w.r2.plan,declared:w.d2,payload:PAYLOAD,grant:['A','B'].map(i=>P[i].voteSend(w.r2.plan).ballot),fence:good,old:w.r1.plan,authority:approve('auth-2'),transport:s.transport,clock:clock()};
+  assert.equal((await P.B.sendOnce({...args,evidence:other})).reason,'ABORT_UNBOUND');assert.equal(s.calls.length,0);
+  const sent=await P.B.sendOnce({...args,evidence:evidenceFor(P,w.r1,w.r2.plan)});
+  assert.equal(sent.state,'SENT');assert.equal(sent.submitted,2);
+  // both generations of one operation present the same key, so the receiver can deduplicate a late first send
+  assert.equal(s.calls[0][1].idempotency_key,'op-cite');assert.equal(s.calls[0][1].generation,2);
+});
+sq('an inquiry without a successor plan can never close a generation',async()=>{
+  const P=await peers();const {r}=await plan1('op-inq');const nonce=newNonce();
+  const ev={sender:P.A.attestSender({plan:r.plan,nonce,expires_at:100}),settlement:settle(P,r,nonce)};
+  assert.equal(P.B.voteClose({old:r.plan,...ev,clock:clock()}).reason,'PLAN_LINK');
+  assert.equal(P.B.voteClose({old:r.plan,...ev,nonce,clock:clock()}).reason,'ARG_REJECTED');
+  for(const bad of ['x',null,1])assert.equal(assessEvidence({old:r.plan,nonce:bad,...ev,pins:pinsOf(P),now:10}).state,'HOLD');
+  assert.deepEqual(assessEvidence({old:r.plan,nonce:newNonce(),...ev,pins:pinsOf(P),now:10}).missing,['fresh_inquiry_nonce']);
+  assert.equal(assessEvidence({old:r.plan,successor:r.plan,nonce,...ev,pins:pinsOf(P),now:10}).state,'HOLD');
+});
+sq('approval revoked after the votes: nothing is sent and the right stays unused',async()=>{
+  const P=await peers();const {x,r}=await plan1('op-rev');const s=sender();let live=true;
+  const args={plan:r.plan,declared:declared(x),payload:PAYLOAD,grant:grant(P,r.plan),authority:async c=>({current:live,authority_ref:'auth-1',plan_digest:c.plan_digest}),transport:s.transport};
+  live=false;const res=await P.A.sendOnce(args);
+  assert.equal(res.reason,'AUTHORITY');assert.equal(res.send_right,'NOT_CONSUMED');assert.equal(res.submitted,undefined);assert.equal(s.calls.length,0);
+});
+sq('compensation stays outside the gate: no plan for it, and a delivered right is not reissued after cleanup',async()=>{
+  const P=await peers();const {x,r}=await plan1('op-comp');const s=sender();
+  await P.A.sendOnce({plan:r.plan,declared:declared(x),payload:PAYLOAD,grant:grant(P,r.plan),authority:approve('auth-1'),transport:s.transport});
+  observe(x,['docs/b.md']);await propose(x,'compensate','docs/b.md',withPayload(PAYLOAD));
+  const make=o=>createDispatchPlan({...declared(x),payload:PAYLOAD,scope:'scope-1',owner:'B',authority_ref:'auth-3',nonce:newNonce(),...o});
+  const comp=await make({});assert.equal(comp.state,'HOLD');assert.equal(comp.recovery_state,'COMPENSATE_DECLARED');
+  const nonce=newNonce();observe(x,[],'committed',dg(settle(P,r,nonce).payload));await propose(x,'retry',A,withPayload(PAYLOAD));
+  const next=await make({nonce,prior:r.plan,prior_authority_ref:'auth-1'});assert.equal(next.state,'PLAN_READY');
+  const v=assess(P,{r1:r,r2:next},evidenceFor(P,r,next.plan));
+  assert.equal(v.state,'HOLD');assert.equal(v.reason,'EVIDENCE_CONFLICT');assert.equal(s.calls.length,1);
+});
+test('parsePlan checks type and size before parsing',async()=>{
+  const {r}=await plan1('op-size');assert.ok(parsePlan(r.plan));
+  for(const bad of [undefined,null,1,{},Buffer.from(r.plan),' '.repeat(MAX_INPUT_BYTES+1)])assert.equal(parsePlan(bad),null);
+});
+
+// ---- Real processes: a separate connection per process on one store, and a killed sender. ----
+const CHILD=fileURLToPath(new URL('./recovery-send-child.mjs',import.meta.url));
+function child(job){
+  const p=spawn(process.execPath,[CHILD,job],{stdio:['ignore','pipe','inherit']});let out='';
+  p.stdout.on('data',d=>{out+=d;});
+  return {p,done:new Promise(z=>p.on('close',(code,signal)=>z({code,signal,out})))};
+}
+async function childJob(P,op,name,hangAfterSend){
+  const {x,r}=await plan1(op);const g=grant(P,r.plan);P.A.close();
+  const log=join(P.d,'effects.log'),file=join(P.d,name);
+  const args={plan:r.plan,declared:declared(x),payload:PAYLOAD,grant:g};
+  writeFileSync(file,JSON.stringify({path:join(P.d,'A.db'),scope:'scope-1',log,hangAfterSend,args}));
+  return {file,log,args,effects:()=>existsSync(log)?readFileSync(log,'utf8').split('\n').filter(Boolean):[]};
+}
+sq('two processes race on one store: one effect, one held',{timeout:60000},async()=>{
+  const P=await peers();const j=await childJob(P,'op-proc','job.json',false);
+  const res=(await Promise.all([child(j.file).done,child(j.file).done])).map(o=>{assert.equal(o.code,0);return JSON.parse(o.out);});
+  assert.deepEqual(res.map(v=>v.state).sort(),['HOLD','SENT']);
+  assert.equal(res.find(v=>v.state==='HOLD').reason,'RIGHT_UNAVAILABLE');assert.equal(j.effects().length,1);
+});
+sq('sender process killed after the effect: restart reports the spent right and never sends again',{timeout:60000},async()=>{
+  const P=await peers();const j=await childJob(P,'op-kill','job.json',true);const c=child(j.file);
+  const until=Date.now()+30000;while(!j.effects().length&&Date.now()<until)await new Promise(z=>setTimeout(z,20));
+  c.p.kill('SIGKILL');await c.done;assert.equal(j.effects().length,1);
+  P.A=await openPeer({path:join(P.d,'A.db'),id:'A',scope:'scope-1'});const s=sender();
+  const again=await P.A.sendOnce({...j.args,authority:approve('auth-1'),transport:s.transport});
+  assert.equal(again.reason,'RIGHT_UNAVAILABLE');assert.equal(again.right_state,'attempting');assert.equal(again.submitted,1);
+  assert.equal(s.calls.length,0);assert.equal(j.effects().length,1);
 });

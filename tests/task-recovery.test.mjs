@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {validateTaskRecovery} from '@netsujo/agent-role-contracts/core';
-import {start,check,propose,observe,A,B,bundle} from './recovery-fixture.mjs';
+import {start,check,propose,observe,A,B,bundle,SETTLED} from './recovery-fixture.mjs';
 
 async function verify(x,state,reason) {
   const r=await check(x);
@@ -54,6 +54,20 @@ test('wrong effect, compensation, fresh approval, readback',async()=>{
   observe(x,[]);await verify(x,'REVIEW_RETRY');
   await propose(x,'retry',A);await verify(x,'RETRY_DECLARED');
   observe(x,[A]);await verify(x,'CONSISTENT');
+});
+test('zero effects without a settlement digest never open a retry',async()=>{
+  const x=await fresh();observe(x,[],'aborted',null);delete x.history[0].observation.settlement_digest;
+  assert.equal((await verify(x,'HOLD','SETTLEMENT_REQUIRED')).next_evidence,null);
+  x.history[0].observation.settlement_digest='not-a-digest';await verify(x,'INVALID','RECOVERY_INPUT');
+  const y=await fresh();observe(y,[B]);await propose(y,'compensate',B);observe(y,[]);
+  await verify(y,'REVIEW_RETRY');
+  delete y.history[1].observation.settlement_digest;await verify(y,'HOLD','SETTLEMENT_REQUIRED');
+});
+test('the settlement digest is part of what the retry approval binds to',async()=>{
+  const x=await fresh();observe(x,[],'aborted',SETTLED);await propose(x,'retry',A);
+  await verify(x,'RETRY_DECLARED');
+  x.history[0].observation.settlement_digest='sha256:'+'6'.repeat(64);
+  await verify(x,'INVALID','STEP_MISMATCH');
 });
 test('no retry before cleanup',async()=>{
   const x=await fresh();observe(x,[B]);await propose(x,'retry',A);
