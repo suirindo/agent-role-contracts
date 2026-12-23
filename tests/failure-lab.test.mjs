@@ -174,7 +174,7 @@ test('entry 03 credits Iliya Oblakov in both languages, keeps his results separa
   assert.match(enText, /we did not re-run them/);
 });
 
-test('entry 04 credits Signed Edit Verifier, pins its receipts and says the verifier was not run', () => {
+test('entry 04 credits Signed Edit Verifier, pins its receipts and keeps our run of it apart from the demo', () => {
   const [enText, jaText] = ['04-right-file-different-edit.md', '04-right-file-different-edit.ja.md'].map(f => read(labDir, f));
   for (const text of [enText, jaText]) {
     const opening = text.split(/^## /m)[0];
@@ -184,6 +184,9 @@ test('entry 04 credits Signed Edit Verifier, pins its receipts and says the veri
     assert.deepEqual(rows.map(row => row.split('|').slice(2, 4).map(cell => cell.trim())), [['PASS', 'MATCH'], ['PASS', 'MISMATCH']]);
     assert.ok(text.includes('`execution_authorized`'));
   }
-  assert.match(enText, /We did not run Signed Edit Verifier/);
-  assert.match(jaText, /Signed Edit Verifierは実行していません/);
+  assert.match(enText, /On 2026-12-23 we ran the author's `demo\.py` once at that commit/);
+  assert.match(enText, /does not run Signed Edit Verifier/);
+  assert.match(enText, /not third-party validation/);
+  assert.match(jaText, /2026-12-23に、同じコミットの`demo\.py`を/);
+  assert.match(jaText, /Signed Edit Verifierを実行しません/);
 });

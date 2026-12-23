@@ -4,7 +4,7 @@
 
 An owner approves one typo correction in one file. The agent changes that file and no other, but writes a different sentence. A check on the file path passes. Is the edit the one that was approved?
 
-This case comes from Signed Edit Verifier ([@agent-handoff-contract](https://github.com/agent-handoff-contract)). It was proposed in [issue #134](https://github.com/suirindo/agent-role-contracts/issues/134#issuecomment-7940268847) on 2026-12-22 and is used here with the author's agreement. The author's own [recorded receipts](https://github.com/agent-handoff-contract/signed-edit-verifier/blob/2ace8561a7261ab2756565929c23fda1ec6844ff/examples/typo-fix/receipts.json) show ACCEPTED for the approved correction and EDIT_MISMATCH for the other wording. We read those receipts. We did not run Signed Edit Verifier, so this entry is not an independent run of it.
+This case comes from Signed Edit Verifier ([@agent-handoff-contract](https://github.com/agent-handoff-contract)). It was proposed in [issue #134](https://github.com/suirindo/agent-role-contracts/issues/134#issuecomment-7940268847) on 2026-12-22 and is used here with the author's agreement. The author's own [recorded receipts](https://github.com/agent-handoff-contract/signed-edit-verifier/blob/2ace8561a7261ab2756565929c23fda1ec6844ff/examples/typo-fix/receipts.json) show ACCEPTED for the approved correction and EDIT_MISMATCH for the other wording. On 2026-12-23 we ran the author's `demo.py` once at that commit, on Linux (x86_64) with Python 3.12.16, from an exact copy of the published files it uses. All seven decisions, their checks and their file IDs matched the receipts. It was a local run with AI assistance, not third-party validation. The demo below is separate and does not run Signed Edit Verifier.
 
 ```sh
 git clone https://github.com/suirindo/agent-role-contracts.git
@@ -26,7 +26,7 @@ Agent Role Contracts (ARC) gives both edits the same result. That is correct for
 
 - A path check answers "which file?". It does not answer "which change?".
 - The content check here is a few lines in the demo. It compares the whole file, so any byte that differs is a mismatch, including a harmless one.
-- The approved text is a constant in the demo. Nothing here shows who approved it. Signatures, reuse of an approval and an outdated base revision are cases in the author's receipts, and we did not reproduce them.
+- The approved text is a constant in the demo. Nothing here shows who approved it. Signatures, reuse of an approval and an outdated base revision are cases in the author's receipts. Our run of Signed Edit Verifier reproduced them; this demo does not.
 - The file IDs in the output are Git blob IDs. They equal the IDs in the author's receipts for the same two edits, so both sides looked at the same bytes.
 - One line in one synthetic file was tested. No agent, repository or CI system was involved.
 

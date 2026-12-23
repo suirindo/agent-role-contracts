@@ -6,7 +6,7 @@
 
 所有者は、1つのファイルの誤字を1か所直すことだけを承認しました。エージェントはそのファイルだけを変更しましたが、別の文を書きました。ファイルのパスだけを見るチェックは通ります。その変更は、承認されたものでしょうか。
 
-この事例は、Signed Edit Verifier（[@agent-handoff-contract](https://github.com/agent-handoff-contract)）からいただきました。2026-12-22に[Issue #134](https://github.com/suirindo/agent-role-contracts/issues/134#issuecomment-7940268847)で提案され、了承を得て掲載しています。作者自身の[記録済みの結果](https://github.com/agent-handoff-contract/signed-edit-verifier/blob/2ace8561a7261ab2756565929c23fda1ec6844ff/examples/typo-fix/receipts.json)では、承認どおりの修正がACCEPTED、別の文がEDIT_MISMATCHです。私たちはこの記録を読みましたが、Signed Edit Verifierは実行していません。この記事は、その独立した再実行ではありません。
+この事例は、Signed Edit Verifier（[@agent-handoff-contract](https://github.com/agent-handoff-contract)）からいただきました。2026-12-22に[Issue #134](https://github.com/suirindo/agent-role-contracts/issues/134#issuecomment-7940268847)で提案され、了承を得て掲載しています。作者自身の[記録済みの結果](https://github.com/agent-handoff-contract/signed-edit-verifier/blob/2ace8561a7261ab2756565929c23fda1ec6844ff/examples/typo-fix/receipts.json)では、承認どおりの修正がACCEPTED、別の文がEDIT_MISMATCHです。2026-12-23に、同じコミットの`demo.py`を、Linux（x86_64）とPython 3.12.16で1回実行しました。使ったのは、公開されているファイルのうち実行に必要なものの正確な写しです。7件の判定、チェックの内容、ファイルIDは、すべて作者の記録と一致しました。これはAIの補助を使った手元での実行で、第三者の検証ではありません。下のデモはこれとは別のもので、Signed Edit Verifierを実行しません。
 
 ```sh
 git clone https://github.com/suirindo/agent-role-contracts.git
@@ -28,7 +28,7 @@ ARC（Agent Role Contracts）は、どちらの変更にも同じ結果を返し
 
 - パスのチェックが答えるのは「どのファイルか」です。「どの変更か」には答えません。
 - 内容のチェックは、デモの中の数行です。ファイル全体を比べるので、無害な違いも1バイトあれば不一致になります。
-- 承認された文は、デモの中の定数です。誰が承認したかは示しません。署名、承認の使い回し、古いリビジョンは作者の記録にある事例で、私たちは再現していません。
+- 承認された文は、デモの中の定数です。誰が承認したかは示しません。署名、承認の使い回し、古いリビジョンは作者の記録にある事例です。Signed Edit Verifierの実行では再現しましたが、このデモでは再現していません。
 - 出力にあるファイルIDはGitのblob IDです。同じ2つの変更について作者の記録にあるIDと一致するので、双方が同じ内容を見ています。
 - 試したのは、合成した1つのファイルの1行だけです。エージェント、リポジトリ、CIは使っていません。
 
