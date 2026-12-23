@@ -2,6 +2,12 @@
 
 This document is the canonical compatibility commitment for the 1.x line, currently `1.0.1`. The `1.0.0` source snapshot was prepared on 2026-10-15; its authorized npm publication and exact artifact verification completed on 2026-10-16 and are recorded in [issue #52](https://github.com/suirindo/agent-role-contracts/issues/52). `1.0.1` is a patch release; see the `1.0.1` sections below and the CHANGELOG. The compatibility floor is the genuinely published `0.5.0` package. Downstream adoption and runtime authorization are separate outcomes. Machine compatibility changes only installed package/report version metadata; exactly two reviewed human CLI-help lines also change wording.
 
+## Recovery preview 1.1.0-rc.0
+
+Target version: `1.1.0-rc.0` (npm `next`, a candidate; the stable version remains `1.0.1`). This channel adds one asynchronous function, [validateTaskRecovery](TASK-RECOVERY.md), with identical exports from the package root and /core. It is a declaration check only: recovery is not executed, no approval or freshness is verified, and no compensation is performed. The legacy comparison checks this exact addition before comparing earlier exports and reports. Existing CLI, schema and digest contracts are unchanged.
+
+The candidate also adds one optional Node-only subpath, `@netsujo/agent-role-contracts/runtime/recovery` ([RECOVERY-RUNTIME.md](RECOVERY-RUNTIME.md)). It is not exported from the root or /core, so those export sets are unchanged. This candidate is unpublished and source-only: nothing here is available from npm yet. It never opens a network connection and loads `node:sqlite` only when a peer store is opened.
+
 ## Migrating from 0.5.0
 
 Upgrading requires no declaration rewrite. Node.js `>=22.5`, all public import paths, synchronous and promise-returning API shapes, CLI commands and exit classes, false limitation claims, the twelve schema files and their existing versions/IDs—including lifecycle schema `0.4` and IDs containing their historical lifecycle versions—and exact G1 digest behavior remain unchanged. Machine reports identify the installed package (`1.0.0`, then `1.0.1`); that top-level `version` field is the sole approved machine-report differential from the archived `0.5.0` corpus. Separately, exactly two reviewed human CLI-help lines change wording in `1.0.0`, and `1.0.1` adds one reviewed help line.
@@ -25,6 +31,8 @@ The published stable package is `@netsujo/agent-role-contracts@1.0.1`, requires 
 | `@netsujo/agent-role-contracts/profiles/onchain-finance` | `./src/finance-profile.mjs` | `describeFinancialIntent`, `validateFinancialIntent`, `validateFinancialExecution`, `validateSafeProposal` |
 | `@netsujo/agent-role-contracts/adapters/filesystem-write` | `./src/filesystem-write-adapter.mjs` | `validateFilesystemWriteMapping` |
 | `@netsujo/agent-role-contracts/schemas/*` | `./schemas/*` | the schema files listed below |
+
+**Release-candidate difference (`1.1.0-rc.0`, source-only, as of 2026-12-21).** The table above is the stable `1.0.1` contract and is unchanged. The `1.1.0-rc.0` candidate additionally exports `validateTaskRecovery` from the root and `./core` entries, and adds the opt-in `@netsujo/agent-role-contracts/runtime/recovery` subpath (`./src/runtime-recovery.mjs`) with seven functions: `parsePlan`, `createDispatchPlan`, `generateWitness`, `signEvidence`, `assessEvidence`, `openPeer`, `newNonce`. These exist only in the source tree: `1.1.0-rc.0` is not published to npm as of 2026-12-21, and the `next` dist-tag pointed to `0.5.0-alpha.1` when checked that day. To try the candidate, use a locally packed tarball (`npm pack`) rather than `npm install` from the registry. Stable `1.0.x` and `latest` are unchanged.
 
 Every core and finance export on the root facade is the identical JavaScript value exported by its explicit subpath. The filesystem adapter is intentionally not exported from root or `/core`.
 
@@ -55,7 +63,7 @@ The seven core, one adapter, and four finance/Safe schemas remain disjoint. Thei
 
 ## Report and digest contract
 
-Machine reports are deterministic for identical explicit inputs. Every API report includes `tool: "agent-role-contracts"`, `version` equal to the installed package (`"1.0.1"` for this candidate), a stable `kind`, boolean `valid`, sorted `errors` containing `{code,path,message}`. Error `code` and `path` are machine compatibility fields; human message wording is not a byte-stable API. Reports also include these fail-closed fields set to `false`:
+Machine reports are deterministic for identical explicit inputs. Every API report includes `tool: "agent-role-contracts"`, `version` equal to the installed package (`"1.1.0-rc.0"` for this preview and `"1.0.1"` for stable), a stable `kind`, boolean `valid`, sorted `errors` containing `{code,path,message}`. Error `code` and `path` are machine compatibility fields; human message wording is not a byte-stable API. Reports also include these fail-closed fields set to `false`:
 
 `execution_authorized`, `runtime_enforcement`, `identity_verified`, `evidence_verified`, `source_files_checked`, `sensitive_data_scanned`, and `output_schema_validated`.
 

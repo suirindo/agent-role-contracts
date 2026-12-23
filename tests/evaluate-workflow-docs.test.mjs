@@ -270,7 +270,10 @@ test('README no-clone commands are single lines and match README.ja.md and SHELL
   // SHELL-COMMANDS.md repeats the line per shell and adds the rejection check both READMEs describe in words.
   const rejection = command.replace('starter-task.json', 'starter-task-outside-scope.json');
   assert.deepEqual([...new Set(checkCommands(page('docs', 'SHELL-COMMANDS.md').split('\n')))].sort(), [command, rejection].sort());
-  const install = `npm install --ignore-scripts ${pkg.name}@${core.VERSION}`;
+  // The no-clone instructions are for stable installs even on the preview branch.
+  assert.equal(core.VERSION, '1.1.0-rc.0');
+  assert.equal(pkg.publishConfig.tag, 'next');
+  const install = `npm install --ignore-scripts ${pkg.name}@1.0.1`;
   for (const [name, lines] of [['README.md', noClone], ['README.ja.md', page('README.ja.md').split('\n')], ['docs/SHELL-COMMANDS.md', page('docs', 'SHELL-COMMANDS.md').split('\n')]]) {
     assert.ok(lines.includes(install), `${name} must pin ${install}`);
   }

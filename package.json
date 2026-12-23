@@ -1,6 +1,6 @@
 {
   "name": "@netsujo/agent-role-contracts",
-  "version": "1.0.1",
+  "version": "1.1.0-rc.0",
   "license": "MIT",
   "type": "module",
   "description": "Offline checks for AI-agent roles, authority, task scope, review separation, and handoffs before execution.",
@@ -12,7 +12,8 @@
     "./schemas/*": "./schemas/*",
     "./core": "./src/core.mjs",
     "./profiles/onchain-finance": "./src/finance-profile.mjs",
-    "./adapters/filesystem-write": "./src/filesystem-write-adapter.mjs"
+    "./adapters/filesystem-write": "./src/filesystem-write-adapter.mjs",
+    "./runtime/recovery": "./src/runtime-recovery.mjs"
   },
   "bin": {
     "agent-role-contracts": "./bin/agent-role-contracts.mjs"
@@ -54,7 +55,7 @@
   },
   "publishConfig": {
     "access": "public",
-    "tag": "latest"
+    "tag": "next"
   },
   "keywords": [
     "ai-agents",

@@ -1,6 +1,10 @@
 /** Stable portable declaration validation. */
 import schemas from './schemas.core.generated.mjs';
 import {createValidation} from './validation-factory.mjs';
+/**
+ * Maximum accepted declaration size in bytes, as measured by `read()` on the
+ * UTF-8 encoding of the input text (1 MiB).
+ */
 export const MAX_INPUT_BYTES = 1048576;
 function portableScope(s) {
  const exact=s.endsWith('/**')?s.slice(0,-3):s;

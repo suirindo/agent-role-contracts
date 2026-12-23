@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.0-rc.0 — recovery declaration preview (next)
+
+- Add validateTaskRecovery to the root and /core. Existing API shapes, CLI, schema identities and T4 fixtures are unchanged. The optional preview does not grant authority or perform external writes.
+- Add the optional Node-only subpath `./runtime/recovery` (embedded use, no network in ARC, `node:sqlite` loaded lazily, Node >=22.5). It gates one send per generation with 2-of-3 Ed25519 ballots, a durable consume-once right and a host-injected transport and authority. It never resends an existing effect, holds when evidence is missing, and claims no exactly-once delivery. A used right with nothing found is held until the settlement witness signs that the old sender is stopped and fenced; settlement evidence names the target of every effect; an abort must cite the digest of its settlement evidence; the transport's idempotency key is the operation ID in both generations. Root, /core, CLI and schemas are unchanged.
+
 ## 1.0.1 — first-run diagnostics and distributed README correction
 
 - Patch release. Package, lockfile and public `VERSION` move to `1.0.1`; schemas, public API shapes, machine-report fields and exit classes are unchanged. The compatibility corpus permits only the installed/report version change plus the reviewed help lines.

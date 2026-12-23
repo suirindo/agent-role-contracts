@@ -110,10 +110,16 @@ import * as root from '@netsujo/agent-role-contracts';
 import * as core from '@netsujo/agent-role-contracts/core';
 import * as finance from '@netsujo/agent-role-contracts/profiles/onchain-finance';
 import * as adapter from '@netsujo/agent-role-contracts/adapters/filesystem-write';
-const [fixtureRoot, expectedSchemaHashesJson] = process.argv.slice(1);
+const [fixtureRoot, expectedSchemaHashesJson, expectedVersion] = process.argv.slice(1);
 const expectedSchemaHashes=JSON.parse(expectedSchemaHashesJson), read=p=>readFileSync(join(fixtureRoot,p),'utf8');
 const json=JSON.stringify, hash=b=>createHash('sha256').update(b).digest('hex');
 const coreNames=['MAX_INPUT_BYTES','VERSION','describeTaskAction','describeTaskLifecycle','explainTask','validateBundle','validateHandoff','validateTaskActionBinding','validateTaskLifecycle'].sort();
+assert.equal(core.VERSION,expectedVersion);
+if(expectedVersion==='1.1.0-rc.0'){
+  coreNames.push('validateTaskRecovery'); coreNames.sort();
+  assert.equal(core.validateTaskRecovery.length,3);
+  assert.equal(typeof core.validateTaskRecovery,'function');
+}
 const financeNames=['describeFinancialIntent','validateFinancialExecution','validateFinancialIntent','validateSafeProposal'].sort();
 assert.deepEqual(Object.keys(core).sort(),coreNames);assert.deepEqual(Object.keys(finance).sort(),financeNames);
 assert.deepEqual(Object.keys(adapter),['validateFilesystemWriteMapping']);assert.deepEqual(Object.keys(root).sort(),[...coreNames,...financeNames].sort());
@@ -231,14 +237,14 @@ test('packed public consumer corpus and optional published differential', {timeo
   function installAndObserve(label, tarball) {
     const consumer = join(scratch, label); mkdirSync(consumer); writeFileSync(join(consumer, 'package.json'), '{"private":true,"type":"module"}\n');
     pass(runNode([process.env.npm_execpath, 'install', '--offline', '--ignore-scripts', '--no-audit', '--no-fund', '--package-lock=false', tarball], consumer, env), `${label} install`);
-    return JSON.parse(pass(runNode(['--input-type=module', '-e', observer, fixtures, JSON.stringify(schemaHashes)], consumer, env), `${label} observation`));
+    return JSON.parse(pass(runNode(['--input-type=module', '-e', observer, fixtures, JSON.stringify(schemaHashes), label === 'candidate-consumer' ? '1.1.0-rc.0' : '0.5.0'], consumer, env), `${label} observation`));
   }
   const candidate = installAndObserve('candidate-consumer', candidateTarball);
   assert.match(candidate.cli.help.stdout, /optional finance declaration profile uses schema version 0\.2/i);
   assert.match(candidate.cli.help.stdout, /Exit 0: the invoked declaration check passed; it does not mean another operation passed/i);
   const supplied = process.env.ARC_COMPATIBILITY_BASELINE_TARBALL;
   if (!supplied) {
-    console.log(JSON.stringify({type: 'ARC_COMPATIBILITY_DIAGNOSTIC', mode: 'NOT_REQUESTED', comparison: 'NOT_REQUESTED', candidateVersion: candidate.installedVersion, baselineVersion: null, candidateTarballSHA256: candidateSHA256, baselineTarballSHA256: null, normalizationPolicy: 'exact installed metadata and top-level API/pretty-JSON report version only; raw non-report output unchanged', fixtureCount: Object.keys(fixtureHashes).length, schemaCount: Object.keys(schemaHashes).length, cliPositiveCount: Object.keys(candidate.cli.positive).length, cliMissingCount: Object.keys(candidate.cli.missing).length}));
+    console.log(JSON.stringify({type: 'ARC_COMPATIBILITY_DIAGNOSTIC', mode: 'NOT_REQUESTED', comparison: 'NOT_REQUESTED', candidateVersion: candidate.installedVersion, baselineVersion: null, candidateTarballSHA256: candidateSHA256, baselineTarballSHA256: null, normalizationPolicy: 'exact versions for metadata and top-level reports, separately verify the added validateTaskRecovery export and arity and reviewed help delta before comparing legacy output', fixtureCount: Object.keys(fixtureHashes).length, schemaCount: Object.keys(schemaHashes).length, cliPositiveCount: Object.keys(candidate.cli.positive).length, cliMissingCount: Object.keys(candidate.cli.missing).length}));
     return;
   }
   const suppliedStat = lstatSync(supplied);
@@ -248,7 +254,14 @@ test('packed public consumer corpus and optional published differential', {timeo
   const baselineSHA256 = sha256(readFileSync(baselinePath)); assert.equal(baselineSHA256, publishedTarballSHA256, 'baseline tarball must be the reviewed published 0.5.0 bytes');
   const baseline = installAndObserve('baseline-consumer', baselinePath);
   assert.equal(baseline.installedVersion, '0.5.0');
-  assert.equal(candidate.installedVersion, '1.0.1');
+  assert.equal(candidate.installedVersion, '1.1.0-rc.0');
+  // Check the complete, exact additive delta before comparing every legacy field.
+  for (const key of ['core','root']) {
+    assert.deepEqual(candidate.exports[key], [...baseline.exports[key],'validateTaskRecovery'].sort());
+    candidate.exports[key] = candidate.exports[key].filter(name => name !== 'validateTaskRecovery');
+  }
+  assert.equal(candidate.exports.lengths.validateTaskRecovery, 3);
+  delete candidate.exports.lengths.validateTaskRecovery;
   const oldHelp = 'Finance is a v0.2 preview. The CLI defaults --at to its current UTC clock; the API requires an explicit time.\nExit 0: declared contracts consistent.';
   // Reviewed help differences from the published 0.5.0 baseline: the two 1.0.0 wording changes plus the unreleased package-bin usage line (#110).
   const newHelp = 'The optional finance declaration profile uses schema version 0.2; this is independent of package stability. The CLI defaults --at to its current UTC clock; the API requires an explicit time.\nInstalled as a dependency, run the same commands through the package bin, for example: npx --no-install agent-role-contracts explain --bundle .arc/bundle.json --task .arc/task.json --format text\nExit 0: the invoked declaration check passed; it does not mean another operation passed.';
@@ -256,6 +269,6 @@ test('packed public consumer corpus and optional published differential', {timeo
   const {help: baselineHelp, ...baselineCli} = baseline.cli;
   const {help: candidateHelp, ...candidateCli} = candidate.cli;
   assert.deepEqual({...baselineHelp, stdout: baselineHelp.stdout.replace(oldHelp, newHelp)}, candidateHelp);
-  assertVersionOnlyCompatible({...baseline, cli: baselineCli}, {...candidate, cli: candidateCli}, '0.5.0', '1.0.1');
-  console.log(JSON.stringify({type: 'ARC_COMPATIBILITY_DIAGNOSTIC', mode: 'DIFFERENTIAL', comparison: 'PASS', candidateVersion: candidate.installedVersion, baselineVersion: baseline.installedVersion, candidateTarballSHA256: candidateSHA256, baselineTarballSHA256: baselineSHA256, normalizationPolicy: 'exact installed metadata and top-level API/pretty-JSON report version only; raw non-report output unchanged', fixtureCount: Object.keys(fixtureHashes).length, schemaCount: Object.keys(schemaHashes).length, cliPositiveCount: Object.keys(candidate.cli.positive).length, cliMissingCount: Object.keys(candidate.cli.missing).length}));
+  assertVersionOnlyCompatible({...baseline, cli: baselineCli}, {...candidate, cli: candidateCli}, '0.5.0', '1.1.0-rc.0');
+  console.log(JSON.stringify({type: 'ARC_COMPATIBILITY_DIAGNOSTIC', mode: 'DIFFERENTIAL', comparison: 'PASS', candidateVersion: candidate.installedVersion, baselineVersion: baseline.installedVersion, candidateTarballSHA256: candidateSHA256, baselineTarballSHA256: baselineSHA256, normalizationPolicy: 'exact versions for metadata and top-level reports, separately verify the added validateTaskRecovery export and arity and reviewed help delta before comparing legacy output', fixtureCount: Object.keys(fixtureHashes).length, schemaCount: Object.keys(schemaHashes).length, cliPositiveCount: Object.keys(candidate.cli.positive).length, cliMissingCount: Object.keys(candidate.cli.missing).length}));
 });

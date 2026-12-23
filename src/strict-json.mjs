@@ -25,6 +25,14 @@ const MAX_DEPTH = 64;
  * Parse JSON only after a lexical pass proves that no object contains
  * duplicate decoded member names. Standard JSON.parse is last-key-wins,
  * which is not acceptable for reusable review authority evidence.
+ *
+ * Accepts a string or a Uint8Array of UTF-8 bytes (invalid UTF-8 is
+ * rejected). Object member names that decode to the same string are rejected
+ * even when spelled differently (for example with escapes), as is nesting
+ * deeper than 64 levels, trailing content and any other malformed JSON. Key
+ * order is not normalised here. Failure throws an Error whose `message` is
+ * `code` and whose `detail` explains the cause and position. This function
+ * does not limit input size; callers apply their own limit first.
  */
 export function parseJsonRejectDuplicateKeys(bytes, code = 'JSON_INVALID') {
   const text = decodeUtf8(bytes, code);

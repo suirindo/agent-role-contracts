@@ -39,6 +39,13 @@ function stableJson(value) {
   return JSON.stringify(value);
 }
 
+/**
+ * Canonical JSON text of a JSON-compatible value, used as digest input.
+ * Object member names are sorted by code unit at every depth, so two objects
+ * that differ only in key order produce the same text. Array element order is
+ * significant and is preserved. Values that JSON cannot represent are not
+ * validated here; pass already-parsed, validated declarations.
+ */
 export function canonical(value) {
   return stableJson(value);
 }

@@ -42,7 +42,29 @@ test('G3 public candidate exports and schema totals remain additive', async () =
     assert.equal(typeof core[name], 'function');
     assert.equal(root[name], core[name]);
   }
-  assert.equal(core.VERSION, '1.0.1');
+  assert.equal(core.VERSION, '1.1.0-rc.0');
   assert.equal(Object.keys(schemas).length, 12);
   assert.equal(schemas['task-lifecycle'].properties.schema_version.const, '0.4');
 });
+
+test('validateTaskRecovery is public on root and /core (same function); runtime exports stay off both', async () => {
+  const core = await import('../src/core.mjs');
+  const root = await import('../src/index.mjs');
+  const rt = await import('../src/runtime-recovery.mjs');
+  assert.equal(typeof core.validateTaskRecovery, 'function');
+  assert.equal(root.validateTaskRecovery, core.validateTaskRecovery);
+  for (const name of ['validateTaskRecovery', 'describeTaskRecovery']) {
+    assert.equal(name in rt, false, name);
+  }
+  assert.equal('describeTaskRecovery' in core, false);
+  assert.equal('describeTaskRecovery' in root, false);
+  for (const name of Object.keys(rt)) {
+    assert.equal(name in core, false, 'core leaks ' + name);
+    assert.equal(name in root, false, 'root leaks ' + name);
+  }
+  for (const name of ['openPeer', 'createDispatchPlan', 'sendOnce']) assert.equal(name in root, false, name);
+  const pkg = JSON.parse(readFileSync(join(root_dir(), 'package.json'), 'utf8'));
+  assert.ok(pkg.exports['./runtime/recovery']);
+  assert.equal(Object.keys(pkg.exports).filter(k => /recovery/.test(k)).join(), './runtime/recovery');
+});
+function root_dir() { return root; }
