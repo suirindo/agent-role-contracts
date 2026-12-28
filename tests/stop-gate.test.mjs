@@ -110,6 +110,6 @@ test('demo runs offline and ends with the expected sequence; the experiment leav
  const r = spawnSync(process.execPath, [join(root, 'experiments/stop-gate/demo.mjs')], { encoding: 'utf8', timeout: 20000 });
  assert.equal(r.status, 0, r.stdout + r.stderr); assert.match(r.stdout, /Demo complete: ACCEPT -> REJECT \(expected\) -> REJECT \(expected\) -> ACCEPT\.\n$/);
  const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
- assert.ok(!pkg.files.includes('experiments')); assert.deepEqual(Object.keys(pkg.exports), ['.', './schemas/*', './core', './profiles/onchain-finance', './adapters/filesystem-write']);
+ assert.ok(!pkg.files.includes('experiments')); assert.deepEqual(Object.keys(pkg.exports), ['.', './schemas/*', './core', './profiles/onchain-finance', './adapters/filesystem-write', './runtime/recovery']);
  assert.ok(!Object.keys(pkg.scripts).some(s => /stop/.test(s)), 'no package script is added for the experiment');
 });

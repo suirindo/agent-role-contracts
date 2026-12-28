@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased — corrections to the 1.1.0-rc.0 recovery runtime ([#151](https://github.com/suirindo/agent-role-contracts/issues/151))
+
+The published `1.1.0-rc.0` archive cannot change. These corrections are in the source only.
+
+- **A power loss could revive a spent send right, and the same call then sent again.** The store committed by deleting its journal file, and the deletion was not synced to disk. The journal is now emptied and synced before the transport runs.
+- Zero effects after a used right count only when the times fit. The settlement witness now signs `fenced_at`; the fence must not be older than the send (`consumed_at`, recorded in the store and signed by the old owner) and the search must end after the fence. A right consumed under `1.1.0-rc.0` has no recorded time and stays on HOLD.
+- Every transaction writes and syncs before a vote or an attestation is signed, also when the call is repeated after a failed commit.
+- `sendOnce` needs a host `clock` for generation 1 too (`CLOCK`). Earlier it sent without one.
+- An existing store whose mode gives other users access is refused (`PEER_PERMISSIONS`). It holds the peer's private key. A store path is always a file path, never a SQLite URI or `:memory:`.
+- Opening a peer no longer releases a transaction that another thread of the process holds on the same store.
+- Ballots, signed statements and the declared history are read once, so an object that returns different values cannot count one vote twice or swap verified text.
+- `init` is one transaction. An interrupted one leaves an empty store, reported as `PEER_STORE_INVALID`.
+- For `sendOnce` and the votes, a locked or failing store gives `STORE_UNAVAILABLE` with the original cause instead of an exception. `right_state` is `missing` when the row is gone, and that right is not handed out again.
+- The two-process race test now makes both processes meet before the right is consumed. Before, it also passed with the lock removed.
+- Documents say that the preview is published.
+
+## 1.1.0-rc.0 — recovery declaration preview (next)
+
+- Add validateTaskRecovery to the root and /core. Existing API shapes, CLI, schema identities and T4 fixtures are unchanged. The optional preview does not grant authority or perform external writes.
+- Add the optional Node-only subpath `./runtime/recovery` (embedded use, no network in ARC, `node:sqlite` loaded lazily, Node >=22.5). It gates one send per generation with 2-of-3 Ed25519 ballots, a durable consume-once right and a host-injected transport and authority. It never resends an existing effect, holds when evidence is missing, and claims no exactly-once delivery. A used right with nothing found is held until the settlement witness signs that the old sender is stopped and fenced; settlement evidence names the target of every effect; an abort must cite the digest of its settlement evidence; the transport's idempotency key is the operation ID in both generations. Root, /core, CLI and schemas are unchanged.
+
 ## 1.0.1 — first-run diagnostics and distributed README correction
 
 - Patch release. Package, lockfile and public `VERSION` move to `1.0.1`; schemas, public API shapes, machine-report fields and exit classes are unchanged. The compatibility corpus permits only the installed/report version change plus the reviewed help lines.

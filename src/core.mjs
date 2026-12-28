@@ -38,3 +38,5 @@ export function validateHandoff(bundleJson,taskJson,handoffJson) {
 export { describeTaskAction, validateTaskActionBinding } from './action-binding.mjs';
 
 export { describeTaskLifecycle, validateTaskLifecycle } from './task-lifecycle.mjs';
+
+export { validateTaskRecovery } from './task-recovery.mjs';

@@ -38,6 +38,15 @@ async function describeTaskAction(bundleJson, taskJson, actionJson) {
  return report('task-action', s.errors, s.details);
 }
 
+/**
+ * Check a binding declaration against bundle, task and action JSON text.
+ * Verifies the subject digest and the self-consistency of the declared reviews
+ * and approval (codes G1_SUBJECT_MISMATCH, G1_REVIEW_*, G1_APPROVAL_*). A
+ * passing result means the declaration is consistent, not that anyone with
+ * authority approved the action: reviews and approval are unauthenticated
+ * declarations. Inputs follow the `read()` limits and failures are reported,
+ * not thrown.
+ */
 async function validateTaskActionBinding(bundleJson, taskJson, actionJson, bindingJson) {
  const s = await subject(bundleJson, taskJson, actionJson);
  let declarations = {};
