@@ -818,7 +818,7 @@ sq('zero found counts only when the search ran past the fence, and the fence cam
   const P=await peers();const f=await firstSend(P,'op-cut',{clock:clock(7),transport:async()=>{throw new Error('lost');}});
   assert.equal((await P.A.sendOnce(f.args)).state,'SEND_UNKNOWN');
   const ask=(cutoff,fenced_at,o)=>inquire(P,f.r,newNonce(),{cutoff,extra:{...STOP,fenced_at},...o});
-  for(const [cutoff,fenced_at,miss] of [[3,2,'fence_after_send'],[10,6,'fence_after_send'],[-1,8,'search_after_fence'],[7,8,'search_after_fence'],[8,8,'search_after_fence'],
+  for(const [cutoff,fenced_at,miss] of [[3,2,'fence_after_send'],[10,6,'fence_after_send'],[10,7,'fence_after_send'],[-1,8,'search_after_fence'],[7,8,'search_after_fence'],[8,8,'search_after_fence'],
     [9,undefined,'settlement_fenced_at'],[9,'8','settlement_fenced_at'],[9,null,'settlement_fenced_at']]){
     const v=inquire(P,f.r,newNonce(),{cutoff,extra:fenced_at===undefined?{sender_stopped:true,fenced:true}:{...STOP,fenced_at}});
     assert.equal(v.state,'HOLD');assert.deepEqual(v.missing,[miss],cutoff+'/'+fenced_at);assert.equal(v.settlement_digest,undefined);
@@ -830,6 +830,29 @@ sq('zero found counts only when the search ran past the fence, and the fence cam
   await rawStore(P,'A',raw=>raw.exec('DROP TABLE sends'));
   P.A.close();P.A=await openPeer({path:join(P.d,'A.db'),id:'A',scope:'scope-1'});
   assert.deepEqual(ask(9,8).missing,['sender_consumed_at']);
+});
+sq('the send time and the evidence are judged while the store lock is held, not before waiting for it',async()=>{
+  const D=await sqlite();const real=D.prototype.exec;
+  let t=3,later=null; // the host clock moves on while sendOnce waits for the lock
+  const waiting=async(to,fn)=>{later=to;D.prototype.exec=function(sql){if(sql==='BEGIN IMMEDIATE'&&later!==null){t=later;later=null;}return real.call(this,sql);};
+    try{return await fn();}finally{D.prototype.exec=real;}};
+  const P=await peers();const f=await firstSend(P,'op-lock',{clock:()=>t,transport:async()=>{throw new Error('lost');}});
+  assert.equal((await waiting(7,()=>P.A.sendOnce(f.args))).state,'SEND_UNKNOWN');
+  assert.equal(JSON.parse(P.A.attestSender({plan:f.r.plan,nonce:newNonce(),expires_at:100}).payload).consumed_at,7);
+  assert.deepEqual(inquire(P,f.r,newNonce(),{cutoff:9,extra:{...STOP,fenced_at:5}}).missing,['fence_after_send']);
+  // generation 2: evidence that expires during the wait is not used, and no right is spent
+  const Q=await peers();const w=await world(Q,'op-lock2');const ev=evidenceFor(Q,w.r1,w.r2.plan);const s=sender();
+  t=10;const early=await waiting(1000,()=>Q.C.voteClose({old:w.r1.plan,successor:w.r2.plan,...ev,clock:()=>t}));
+  assert.equal(early.ok,false);assert.equal(early.reason,'EVIDENCE');assert.equal(early.ballot,undefined);
+  const fence=closeAll(Q,w,ev).map(c=>c.ballot); // CLOSE first, then SEND
+  const args={plan:w.r2.plan,declared:w.d2,payload:PAYLOAD,grant:['A','B'].map(i=>Q[i].voteSend(w.r2.plan).ballot),fence,
+    old:w.r1.plan,evidence:ev,authority:approve('auth-2'),transport:s.transport,clock:()=>t};
+  t=10;const v=await waiting(1000,()=>Q.B.sendOnce(args));
+  assert.equal(v.reason,'EVIDENCE');assert.equal(v.send_right,'NOT_CONSUMED');assert.equal(s.calls.length,0);
+  t=10;const c=await waiting('broken',()=>Q.B.sendOnce(args));assert.equal(c.reason,'CLOCK');assert.equal(s.calls.length,0);
+  const thrower={get sender(){throw new Error('x');}};
+  t=10;assert.equal((await Q.B.sendOnce({...args,evidence:thrower})).reason,'EVIDENCE');
+  assert.equal((await Q.B.sendOnce(args)).state,'SENT');assert.equal(s.calls.length,1);
 });
 sq('every send needs a host clock, generation 1 included; nothing is consumed without one',async()=>{
   const P=await peers();const f=await firstSend(P,'op-clk');

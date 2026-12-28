@@ -1,6 +1,6 @@
 # Agent Role Contracts
 
-**先行版 1.1.0-rc.0 限定（2026-12-22からnpm `next` で公開中）**　安定版1.0.xには復旧APIもそのデモもありません。新規の空プロジェクトで `npm install --ignore-scripts --save-exact @netsujo/agent-role-contracts@1.1.0-rc.0` を実行し、続けて `node node_modules/@netsujo/agent-role-contracts/examples/recovery/demo.mjs` を実行すると、誤更新の判定を確認できます。このソースツリーのルートでは `node examples/recovery/demo.mjs` を実行します。[validateTaskRecovery](docs/TASK-RECOVERY.md) は宣言の整合性を照合します。valid が true でも補償審査が必要な場合があり、実行権限は付与しません。以下の安定版の例は1.0.1に固定しています。組込み用の任意の[実行ゲート](docs/RECOVERY-RUNTIME.md)を `@netsujo/agent-role-contracts/runtime/recovery` で提供します。ARC自身は送信しません。**公開済みの1.1.0-rc.0に入っている実行ゲートは使わないでください。** 停電の後に二重送信になることがあります。このソースツリーでは修正済みですが、修正版はまだnpmにありません（[詳細](docs/RECOVERY-RUNTIME.md#corrections-since-110-rc0)）。
+**先行版 1.1.0-rc.1 限定（npm `next`）**　安定版1.0.xには復旧APIもそのデモもありません。新規の空プロジェクトで `npm install --ignore-scripts --save-exact @netsujo/agent-role-contracts@1.1.0-rc.1` を実行し、続けて `node node_modules/@netsujo/agent-role-contracts/examples/recovery/demo.mjs` を実行すると、誤更新の判定を確認できます。このソースツリーのルートでは `node examples/recovery/demo.mjs` を実行します。[validateTaskRecovery](docs/TASK-RECOVERY.md) は宣言の整合性を照合します。valid が true でも補償審査が必要な場合があり、実行権限は付与しません。以下の安定版の例は1.0.1に固定しています。組込み用の任意の[実行ゲート](docs/RECOVERY-RUNTIME.md)を `@netsujo/agent-role-contracts/runtime/recovery` で提供します。ARC自身は送信しません。**1.1.0-rc.0に入っている実行ゲートは使わないでください。** 停電の後に二重送信になることがあります。1.1.0-rc.1で修正しました。ただし、1.1.0-rc.0の使用中に停電やOSの異常終了があったストアは、更新しても直りません（[詳細](docs/RECOVERY-RUNTIME.md#corrections-since-110-rc0)）。
 
 [English](README.md)
 
@@ -120,7 +120,7 @@ Netsujoは、**Building trustworthy infrastructure for AI agents in the real wor
 
 ## 0.5.0からの移行
 
-宣言の書き換えは不要です。lifecycle `0.4`とv0.5.0時代からのschema IDを含む既存schema versionを変更せず、同じimport、API call、CLI commandを利用できます。machine reportで意図的に変わるのは導入packageの`version`だけで、`0.5.0`から導入した1.x版（このREADMEでは`1.0.1`）になります。互換性corpusは、それ以外のmachine report/API field・schema bytes・固定digest・raw CLI outputが、review済みのhuman help 2行を除いて一致することを検査します。1.xはsemantic versioningに従い、互換性を壊すpublic contract変更には次のmajor versionが必要です。deprecatedな挙動は、削除前に該当major lineで移行期間を設けます。
+宣言の書き換えは不要です。lifecycle `0.4`とv0.5.0時代からのschema IDを含む既存schema versionを変更せず、同じimport、API call、CLI commandを利用できます。machine reportで意図的に変わるのは導入packageの`version`だけで、`0.5.0`から導入した1.x版（公開済みの安定版では`1.0.1`、このREADMEの先行版`1.1.0-rc.1`では`1.1.0-rc.1`）になります。互換性corpusは、それ以外のmachine report/API field・schema bytes・固定digest・raw CLI outputが、review済みのhuman help 2行を除いて一致することを検査します。1.xはsemantic versioningに従い、互換性を壊すpublic contract変更には次のmajor versionが必要です。deprecatedな挙動は、削除前に該当major lineで移行期間を設けます。
 
 `1.0.0`の配布物には、`src/crewai-adapter.mjs`と`examples/crewai-adapter-spike/`内の7ファイルを追加しています。これらは未exportの実験用ファイルです。公開APIおよび1.xの互換性保証には含めず、CrewAI用のpackage subpathやCLI commandも提供しません。実験コードの同梱は、CrewAIの実行やruntime権限の強制を意味しません。
 

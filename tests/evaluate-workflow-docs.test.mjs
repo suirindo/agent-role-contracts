@@ -271,7 +271,7 @@ test('README no-clone commands are single lines and match README.ja.md and SHELL
   const rejection = command.replace('starter-task.json', 'starter-task-outside-scope.json');
   assert.deepEqual([...new Set(checkCommands(page('docs', 'SHELL-COMMANDS.md').split('\n')))].sort(), [command, rejection].sort());
   // The no-clone instructions are for stable installs even on the preview branch.
-  assert.equal(core.VERSION, '1.1.0-rc.0');
+  assert.equal(core.VERSION, '1.1.0-rc.1');
   assert.equal(pkg.publishConfig.tag, 'next');
   const install = `npm install --ignore-scripts ${pkg.name}@1.0.1`;
   for (const [name, lines] of [['README.md', noClone], ['README.ja.md', page('README.ja.md').split('\n')], ['docs/SHELL-COMMANDS.md', page('docs', 'SHELL-COMMANDS.md').split('\n')]]) {
