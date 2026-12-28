@@ -1,11 +1,13 @@
 # Changelog
 
-## Unreleased — corrections to the 1.1.0-rc.0 recovery runtime ([#151](https://github.com/suirindo/agent-role-contracts/issues/151))
+## 1.1.0-rc.1 — corrections to the 1.1.0-rc.0 recovery runtime (next) ([#151](https://github.com/suirindo/agent-role-contracts/issues/151))
 
-The published `1.1.0-rc.0` archive cannot change. These corrections are in the source only.
+Replaces `1.1.0-rc.0`, whose published archive cannot change. Do not use the `./runtime/recovery` subpath of that version. Existing API shapes of the root and `/core`, CLI, schemas, T4 fixtures and npm `latest` are unchanged. A settlement witness and all three peers must be upgraded together.
+
+**Upgrading does not repair a store that went through a power loss or an operating-system crash under `1.1.0-rc.0`.** A spent right may already be gone: `sendOnce` would send again, and `attestSender` would sign that the right was never used. Treat that store as lost, and check the effects at the receiver ([details](docs/RECOVERY-RUNTIME.md#corrections-since-110-rc0)).
 
 - **A power loss could revive a spent send right, and the same call then sent again.** The store committed by deleting its journal file, and the deletion was not synced to disk. The journal is now emptied and synced before the transport runs.
-- Zero effects after a used right count only when the times fit. The settlement witness now signs `fenced_at`; the fence must not be older than the send (`consumed_at`, recorded in the store and signed by the old owner) and the search must end after the fence. A right consumed under `1.1.0-rc.0` has no recorded time and stays on HOLD.
+- Zero effects after a used right count only when the times fit. The settlement witness now signs `fenced_at`; the fence must be later than the send time (`consumed_at`, recorded under the store lock and signed by the old owner) and the search must end after the fence. A right consumed under `1.1.0-rc.0` has no recorded time, so zero found stays on HOLD. `voteClose` and a generation-2 `sendOnce` check the evidence again under the store lock.
 - Every transaction writes and syncs before a vote or an attestation is signed, also when the call is repeated after a failed commit.
 - `sendOnce` needs a host `clock` for generation 1 too (`CLOCK`). Earlier it sent without one.
 - An existing store whose mode gives other users access is refused (`PEER_PERMISSIONS`). It holds the peer's private key. A store path is always a file path, never a SQLite URI or `:memory:`.
@@ -14,9 +16,9 @@ The published `1.1.0-rc.0` archive cannot change. These corrections are in the s
 - `init` is one transaction. An interrupted one leaves an empty store, reported as `PEER_STORE_INVALID`.
 - For `sendOnce` and the votes, a locked or failing store gives `STORE_UNAVAILABLE` with the original cause instead of an exception. `right_state` is `missing` when the row is gone, and that right is not handed out again.
 - The two-process race test now makes both processes meet before the right is consumed. Before, it also passed with the lock removed.
-- Documents say that the preview is published.
+- Documents: version statements, `SECURITY.md` and the architecture page match this preview.
 
-## 1.1.0-rc.0 — recovery declaration preview (next)
+## 1.1.0-rc.0 — recovery declaration preview (published to next on 2026-12-22)
 
 - Add validateTaskRecovery to the root and /core. Existing API shapes, CLI, schema identities and T4 fixtures are unchanged. The optional preview does not grant authority or perform external writes.
 - Add the optional Node-only subpath `./runtime/recovery` (embedded use, no network in ARC, `node:sqlite` loaded lazily, Node >=22.5). It gates one send per generation with 2-of-3 Ed25519 ballots, a durable consume-once right and a host-injected transport and authority. It never resends an existing effect, holds when evidence is missing, and claims no exactly-once delivery. A used right with nothing found is held until the settlement witness signs that the old sender is stopped and fenced; settlement evidence names the target of every effect; an abort must cite the digest of its settlement evidence; the transport's idempotency key is the operation ID in both generations. Root, /core, CLI and schemas are unchanged.

@@ -115,7 +115,7 @@ const expectedSchemaHashes=JSON.parse(expectedSchemaHashesJson), read=p=>readFil
 const json=JSON.stringify, hash=b=>createHash('sha256').update(b).digest('hex');
 const coreNames=['MAX_INPUT_BYTES','VERSION','describeTaskAction','describeTaskLifecycle','explainTask','validateBundle','validateHandoff','validateTaskActionBinding','validateTaskLifecycle'].sort();
 assert.equal(core.VERSION,expectedVersion);
-if(expectedVersion==='1.1.0-rc.0'){
+if(expectedVersion==='1.1.0-rc.1'){
   coreNames.push('validateTaskRecovery'); coreNames.sort();
   assert.equal(core.validateTaskRecovery.length,3);
   assert.equal(typeof core.validateTaskRecovery,'function');
@@ -237,7 +237,7 @@ test('packed public consumer corpus and optional published differential', {timeo
   function installAndObserve(label, tarball) {
     const consumer = join(scratch, label); mkdirSync(consumer); writeFileSync(join(consumer, 'package.json'), '{"private":true,"type":"module"}\n');
     pass(runNode([process.env.npm_execpath, 'install', '--offline', '--ignore-scripts', '--no-audit', '--no-fund', '--package-lock=false', tarball], consumer, env), `${label} install`);
-    return JSON.parse(pass(runNode(['--input-type=module', '-e', observer, fixtures, JSON.stringify(schemaHashes), label === 'candidate-consumer' ? '1.1.0-rc.0' : '0.5.0'], consumer, env), `${label} observation`));
+    return JSON.parse(pass(runNode(['--input-type=module', '-e', observer, fixtures, JSON.stringify(schemaHashes), label === 'candidate-consumer' ? '1.1.0-rc.1' : '0.5.0'], consumer, env), `${label} observation`));
   }
   const candidate = installAndObserve('candidate-consumer', candidateTarball);
   assert.match(candidate.cli.help.stdout, /optional finance declaration profile uses schema version 0\.2/i);
@@ -254,7 +254,7 @@ test('packed public consumer corpus and optional published differential', {timeo
   const baselineSHA256 = sha256(readFileSync(baselinePath)); assert.equal(baselineSHA256, publishedTarballSHA256, 'baseline tarball must be the reviewed published 0.5.0 bytes');
   const baseline = installAndObserve('baseline-consumer', baselinePath);
   assert.equal(baseline.installedVersion, '0.5.0');
-  assert.equal(candidate.installedVersion, '1.1.0-rc.0');
+  assert.equal(candidate.installedVersion, '1.1.0-rc.1');
   // Check the complete, exact additive delta before comparing every legacy field.
   for (const key of ['core','root']) {
     assert.deepEqual(candidate.exports[key], [...baseline.exports[key],'validateTaskRecovery'].sort());
@@ -269,6 +269,6 @@ test('packed public consumer corpus and optional published differential', {timeo
   const {help: baselineHelp, ...baselineCli} = baseline.cli;
   const {help: candidateHelp, ...candidateCli} = candidate.cli;
   assert.deepEqual({...baselineHelp, stdout: baselineHelp.stdout.replace(oldHelp, newHelp)}, candidateHelp);
-  assertVersionOnlyCompatible({...baseline, cli: baselineCli}, {...candidate, cli: candidateCli}, '0.5.0', '1.1.0-rc.0');
+  assertVersionOnlyCompatible({...baseline, cli: baselineCli}, {...candidate, cli: candidateCli}, '0.5.0', '1.1.0-rc.1');
   console.log(JSON.stringify({type: 'ARC_COMPATIBILITY_DIAGNOSTIC', mode: 'DIFFERENTIAL', comparison: 'PASS', candidateVersion: candidate.installedVersion, baselineVersion: baseline.installedVersion, candidateTarballSHA256: candidateSHA256, baselineTarballSHA256: baselineSHA256, normalizationPolicy: 'exact versions for metadata and top-level reports, separately verify the added validateTaskRecovery export and arity and reviewed help delta before comparing legacy output', fixtureCount: Object.keys(fixtureHashes).length, schemaCount: Object.keys(schemaHashes).length, cliPositiveCount: Object.keys(candidate.cli.positive).length, cliMissingCount: Object.keys(candidate.cli.missing).length}));
 });

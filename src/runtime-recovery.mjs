@@ -243,12 +243,13 @@ export function assessEvidence({ old, successor = null, nonce = null, sender, se
   if (b.queries < 2) return ev(['settlement_requery']);
   if (a.right_state !== 'closed' && open.length) return hold('OLD_PATH_OPEN', { missing: open, right_state: a.right_state, ...none });
   // The old path can deliver until it is fenced, so only a search that ran past the fence covers the send, and a
-  // fence from before the right was consumed is not a fence of this send. The witness signs fenced_at and cutoff,
-  // the old owner signs consumed_at. A right consumed under 1.1.0-rc.0 has no such time: it stays on HOLD.
+  // fence that is not later than the moment the right was consumed is not a fence of this send. The witness signs
+  // fenced_at and cutoff, the old owner signs consumed_at. A right consumed under 1.1.0-rc.0 has no such time, so
+  // zero found stays on HOLD.
   if (a.right_state !== 'closed') {
     const untimed = [!Number.isInteger(a.consumed_at) && 'sender_consumed_at', !Number.isInteger(b.fenced_at) && 'settlement_fenced_at'].filter(Boolean);
     if (untimed.length) return ev(untimed);
-    if (b.fenced_at < a.consumed_at) return ev(['fence_after_send']);
+    if (b.fenced_at <= a.consumed_at) return ev(['fence_after_send']);
     if (b.cutoff <= b.fenced_at) return ev(['search_after_fence']);
   }
   const settlement_digest = bySettlement.digest;
@@ -454,7 +455,8 @@ function buildPeer(db, { path, id, scope, init }) {
     voteClose({ old, successor, sender, settlement, clock, ...extra }) {
       if (rejected(extra).length || Object.keys(extra).length) return refuse('ARG_REJECTED', { rejected: Object.keys(extra) });
       if (!pins) return refuse('PIN_MISSING');
-      const verdict = assessEvidence({ old, successor, sender, settlement, pins, now: clockNow(clock) }); // never an inquiry
+      const assess = () => assessEvidence({ old, successor, sender, settlement, pins, now: clockNow(clock) }); // never an inquiry
+      let verdict = assess();
       if (verdict.assessed !== 'REISSUE') return { ...verdict, ok: false };
       const p = parsePlan(old), n = parsePlan(successor);
       if (p.plan.scope !== scope) return refuse('PLAN_INVALID');
@@ -462,10 +464,13 @@ function buildPeer(db, { path, id, scope, init }) {
       const refused = vote(() => {
         const sent = db.prepare("SELECT * FROM votes WHERE op=? AND gen=? AND choice='SEND'").get(op, gen);
         if (sent && sent.digest !== p.digest) return 'SEND_DIGEST_MISMATCH';
+        verdict = assess(); // again under the lock, which may have been waited for
+        if (verdict.assessed !== 'REISSUE') return 'EVIDENCE';
         db.prepare('INSERT OR IGNORE INTO votes VALUES(?,?,?,?,?)').run(op, gen, 'CLOSE', p.digest, n.digest);
         const r = db.prepare("SELECT * FROM votes WHERE op=? AND gen=? AND choice='CLOSE'").get(op, gen);
         return r.digest === p.digest && r.successor === n.digest ? null : 'CONFLICTING_CHOICE';
       });
+      if (verdict.assessed !== 'REISSUE') return { ...verdict, ok: false };
       return refused ?? { ok: true, next_action: 'Hand the ballot to the successor owner. Two CLOSE ballots naming exactly this successor are needed. Sending is still manual.', resend_allowed: false, ballot: signBallot(p.plan, 'CLOSE', p.digest, n.digest) };
     },
     /**
@@ -525,9 +530,10 @@ function buildPeer(db, { path, id, scope, init }) {
       if (!again || again.state !== 'PLAN_READY' || again.plan !== planJson) {
         return H('PLAN_UNBOUND', again?.link_failures ? { link_failures: again.link_failures } : { declared_reason: again?.reason ?? 'UNREADABLE' });
       }
-      let o = null;
+      let o = null, shown = {};
+      try { shown = { sender: evidence?.sender, settlement: evidence?.settlement }; } catch { /* unreadable is missing */ }
       const checkEvidence = () => {
-        const v = assessEvidence({ old, successor: planJson, sender: evidence?.sender, settlement: evidence?.settlement, pins, now: clockNow(clock) });
+        const v = assessEvidence({ old, successor: planJson, ...shown, pins, now: clockNow(clock) });
         if (v.assessed === 'FOUND' || v.state === 'REVIEW_COMPENSATION') return { stop: decide(v.state, v.reason, none) };
         return v.assessed === 'REISSUE' ? {} : { stop: H(v.reason, { missing: v.missing, link_failures: v.link_failures }) };
       };
@@ -548,20 +554,26 @@ function buildPeer(db, { path, id, scope, init }) {
         const second = checkEvidence();
         if (second.stop) return second.stop;
       }
-      const at = clockNow(clock);
-      if (at === null) return H('CLOCK');
+      if (clockNow(clock) === null) return H('CLOCK');
       const { operation_id: op, generation: gen } = plan;
       const before = parseJsonRejectDuplicateKeys(declared.anchor).submitted; // already validated above
-      let won, row, lost;
+      let won, row, lost, stop;
       try {
-        ({ won, row, lost } = tx(() => {
+        ({ won, row, lost, stop } = tx(() => {
           const lost = rightLost(op, gen);
           const closed = db.prepare("SELECT 1 FROM votes WHERE op=? AND gen=? AND choice='CLOSE'").get(op, gen);
-          const won = !closed && !lost && db.prepare("INSERT OR IGNORE INTO rights VALUES(?,?,'attempting',?)").run(op, gen, digest).changes === 1;
-          if (won) db.prepare('INSERT INTO sends VALUES(?,?,?)').run(op, gen, at);
-          return { won, lost, row: rightRow(op, gen) };
+          if (closed || lost || rightRow(op, gen)) return { won: false, lost, row: rightRow(op, gen) };
+          // The lock may have been waited for. Only a time read while holding it is the time of this send, and
+          // evidence that expired meanwhile no longer counts.
+          const at = clockNow(clock);
+          const stop = at === null ? H('CLOCK') : plan.generation > 1 ? checkEvidence().stop : undefined;
+          if (stop) return { won: false, stop };
+          db.prepare("INSERT INTO rights VALUES(?,?,'attempting',?)").run(op, gen, digest);
+          db.prepare('INSERT INTO sends VALUES(?,?,?)').run(op, gen, at);
+          return { won: true, lost };
         }));
       } catch (e) { return hold('STORE_UNAVAILABLE', { send_right: 'UNKNOWN', ...storeError(e) }); }
+      if (stop) return stop;
       if (!won) {
         return hold('RIGHT_UNAVAILABLE', { operation_id: op, generation: gen, send_right: 'SPENT_OR_CLOSED',
           right_state: lost ? 'missing' : row?.state ?? 'closed',
