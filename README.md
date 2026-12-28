@@ -1,6 +1,6 @@
 # Agent Role Contracts
 
-**Opt-in preview 1.1.0-rc.0 (npm `next` is planned, not yet published).** From the root of this candidate's source tree, run `node examples/recovery/demo.mjs` to inspect a wrong target. Stable 1.0.x has neither the recovery API nor this demo. Only after publication can you try it in a new, empty project: `npm install --ignore-scripts --save-exact @netsujo/agent-role-contracts@1.1.0-rc.0`, then `node node_modules/@netsujo/agent-role-contracts/examples/recovery/demo.mjs`. [validateTaskRecovery](docs/TASK-RECOVERY.md) checks declarations offline. A valid record can still require compensation. It never authorizes execution. The stable 1.0.1 examples below remain pinned. An optional embedded [runtime gate](docs/RECOVERY-RUNTIME.md) is available as `@netsujo/agent-role-contracts/runtime/recovery`; it never sends anything itself.
+**Opt-in preview 1.1.0-rc.0 (npm `next` since 2026-12-22).** Stable 1.0.x has neither the recovery API nor its demo. Inspect a wrong target in a new, empty project: `npm install --ignore-scripts --save-exact @netsujo/agent-role-contracts@1.1.0-rc.0`, then `node node_modules/@netsujo/agent-role-contracts/examples/recovery/demo.mjs`. From the root of this source tree, run `node examples/recovery/demo.mjs`. [validateTaskRecovery](docs/TASK-RECOVERY.md) checks declarations offline. A valid record can still require compensation. It never authorizes execution. The stable 1.0.1 examples below remain pinned. An optional embedded [runtime gate](docs/RECOVERY-RUNTIME.md) is available as `@netsujo/agent-role-contracts/runtime/recovery`; it never sends anything itself. **Do not use the runtime gate from the published 1.1.0-rc.0:** after a power loss it can send twice. This source tree has the fix, which is not on npm yet ([details](docs/RECOVERY-RUNTIME.md#corrections-since-110-rc0)).
 
 [日本語](README.ja.md)
 
@@ -179,7 +179,7 @@ No API key, agent runtime, or account is required for the starter. A PASS means 
 
 ## Migrating from 0.5.0
 
-No declaration rewrite is required. Keep the existing schema versions—including lifecycle `0.4` and the existing v0.5.0-era schema IDs—and use the same imports, API calls, and CLI commands. The intentional machine-report change is the installed package `version`, from `0.5.0` to the installed 1.x release (`1.0.1` for the published stable release; the unpublished `1.1.0-rc.0` candidate described by this README reports `1.1.0-rc.0`); the compatibility corpus requires every other machine-report/API field, schema byte, fixed digest, and raw CLI output to remain equal except for the two reviewed human help lines. Supported 1.x releases follow semantic versioning: incompatible public-contract changes require a new major version, while deprecated behavior remains available through the applicable major line before removal.
+No declaration rewrite is required. Keep the existing schema versions—including lifecycle `0.4` and the existing v0.5.0-era schema IDs—and use the same imports, API calls, and CLI commands. The intentional machine-report change is the installed package `version`, from `0.5.0` to the installed 1.x release (`1.0.1` for the published stable release; the `1.1.0-rc.0` preview described by this README reports `1.1.0-rc.0`); the compatibility corpus requires every other machine-report/API field, schema byte, fixed digest, and raw CLI output to remain equal except for the two reviewed human help lines. Supported 1.x releases follow semantic versioning: incompatible public-contract changes require a new major version, while deprecated behavior remains available through the applicable major line before removal.
 
 The published `1.0.0` package can be installed from npm using the [current stable instructions](#install) below. A reviewed local `.tgz` can reproduce historical prepublication evidence but is not required for ordinary installation. See the [compatibility commitment](docs/COMPATIBILITY.md), [release gates](docs/RELEASE_GATES.md) and [publication receipt](https://github.com/suirindo/agent-role-contracts/issues/52).
 
@@ -312,7 +312,7 @@ The package imports no company configuration and performs no application I/O at 
 
 ## Install
 
-**Stable release: `1.0.1` (npm `latest`).** This README describes the `1.1.0-rc.0` candidate, not the published `1.0.1` package; `1.0.1` is the stable release and `1.0.0` the previous one. Pin the exact version for reproducible installations:
+**Stable release: `1.0.1` (npm `latest`).** This README describes the `1.1.0-rc.0` preview (npm `next`) and the corrections made to it since; `1.0.1` is the stable release and `1.0.0` the previous one. Pin the exact version for reproducible installations:
 
 ```sh
 npm view @netsujo/agent-role-contracts dist-tags --json

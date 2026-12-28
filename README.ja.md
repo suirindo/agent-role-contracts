@@ -1,6 +1,6 @@
 # Agent Role Contracts
 
-**先行版 1.1.0-rc.0 限定（npm `next` は公開予定で、現時点では未公開）**　この候補のソースルートで `node examples/recovery/demo.mjs` を実行すると誤更新の判定を確認できます。安定版1.0.xには復旧APIもこのデモもありません。公開後に限り、新規の空プロジェクトで `npm install --ignore-scripts --save-exact @netsujo/agent-role-contracts@1.1.0-rc.0` を実行し、続けて `node node_modules/@netsujo/agent-role-contracts/examples/recovery/demo.mjs` で試せます。[validateTaskRecovery](docs/TASK-RECOVERY.md) は宣言の整合性を照合します。valid が true でも補償審査が必要な場合があり、実行権限は付与しません。以下の安定版の例は1.0.1に固定しています。組込み用の任意の[実行ゲート](docs/RECOVERY-RUNTIME.md)を `@netsujo/agent-role-contracts/runtime/recovery` で提供します。ARC自身は送信しません。
+**先行版 1.1.0-rc.0 限定（2026-12-22からnpm `next` で公開中）**　安定版1.0.xには復旧APIもそのデモもありません。新規の空プロジェクトで `npm install --ignore-scripts --save-exact @netsujo/agent-role-contracts@1.1.0-rc.0` を実行し、続けて `node node_modules/@netsujo/agent-role-contracts/examples/recovery/demo.mjs` を実行すると、誤更新の判定を確認できます。このソースツリーのルートでは `node examples/recovery/demo.mjs` を実行します。[validateTaskRecovery](docs/TASK-RECOVERY.md) は宣言の整合性を照合します。valid が true でも補償審査が必要な場合があり、実行権限は付与しません。以下の安定版の例は1.0.1に固定しています。組込み用の任意の[実行ゲート](docs/RECOVERY-RUNTIME.md)を `@netsujo/agent-role-contracts/runtime/recovery` で提供します。ARC自身は送信しません。**公開済みの1.1.0-rc.0に入っている実行ゲートは使わないでください。** 停電の後に二重送信になることがあります。このソースツリーでは修正済みですが、修正版はまだnpmにありません（[詳細](docs/RECOVERY-RUNTIME.md#corrections-since-110-rc0)）。
 
 [English](README.md)
 

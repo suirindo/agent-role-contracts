@@ -36,7 +36,7 @@ try {
   // A real host asks its own approval system which plan was approved. It never echoes the plan it is asked about.
   const approved = { authority_ref: 'approval-1', plan_digest: made.plan_digest };
   const out = join(dir, 'sent.log');
-  const args = { plan: made.plan, declared, payload, grant, authority: async c => ({ current: c.plan_digest === approved.plan_digest, ...approved }),
+  const args = { plan: made.plan, declared, payload, grant, clock: () => Math.floor(Date.now() / 1000), authority: async c => ({ current: c.plan_digest === approved.plan_digest, ...approved }),
     transport: async (body, meta) => appendFileSync(out, meta.idempotency_key + '\n') };
   const first = await peers.A.sendOnce(args), second = await peers.A.sendOnce(args);
   assert.equal(first.state, 'SENT');

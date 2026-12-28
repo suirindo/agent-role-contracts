@@ -5,7 +5,7 @@
  * importing this module works on every supported Node version.
  */
 import { createHash, createPublicKey, generateKeyPairSync, randomBytes, sign, verify } from 'node:crypto';
-import { chmodSync, closeSync, constants as fsc, fstatSync, lstatSync, openSync, statSync } from 'node:fs';
+import { chmodSync, closeSync, constants as fsc, lstatSync, openSync, statSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { canonical } from './schema.mjs';
 import { parseJsonRejectDuplicateKeys } from './strict-json.mjs';
@@ -35,6 +35,8 @@ const NEXT = {
   GRANT_QUORUM: 'Collect two independent ballots for exactly this plan. Do not send meanwhile.',
   FENCE_QUORUM: 'Close the previous generation on two voters with fresh independent evidence first.',
   AUTHORITY: 'Obtain a current independent approval bound to this exact plan_digest. Do not send meanwhile.',
+  CLOCK: 'Pass the host clock as a function that returns an integer below 2^53, for example Unix seconds or milliseconds. Nothing was consumed.',
+  STORE_UNAVAILABLE: 'The peer store failed or is locked (see store_error). This call sent nothing and handed out no ballot. Repair the store, then repeat the same call: the stored right or vote decides.',
   RIGHT_UNAVAILABLE: 'The one send right is spent or closed. Inspect the receiver independently. Never resend.',
   SEND_IN_FLIGHT: 'The old owner\'s send is still in flight: the right is consumed and the transport has not finished. Do not close and do not reissue. Wait for an independent inspection to settle it.',
   SEND_UNKNOWN: 'Delivery is unknown. Do not resend. Collect sealed independent evidence, then reissue manually as a new generation.',
@@ -58,7 +60,7 @@ function decide(state, reason, extra = {}) {
 const hold = (reason, extra) => decide('HOLD', reason, extra);
 const refuse = (reason, extra = {}) => Object.freeze({ ok: false, reason,
   next_action: NEXT[reason] ?? 'Do not proceed.', ...extra, resend_allowed: false });
-const clockNow = clock => { try { const t = clock(); return Number.isInteger(t) ? t : null; } catch { return null; } };
+const clockNow = clock => { try { const t = clock(); return Number.isSafeInteger(t) ? t : null; } catch { return null; } };
 
 const PUBLIC_PEM = /^-----BEGIN PUBLIC KEY-----\r?\n[A-Za-z0-9+/=\r\n]+-----END PUBLIC KEY-----\r?\n?$/;
 /** Public-key PEM text only. Private keys, Buffers and key objects are never accepted as a pin or ring entry. */
@@ -85,9 +87,9 @@ function countQuorum(ballots, ring, plan, choice, digest, successor) {
   const seen = new Set();
   for (const b of ballots) {
     try {
-      if (!b || !Object.hasOwn(ring, b.id)) continue;
-      const msg = Buffer.from(ballotText(b.id, plan, choice, digest, successor));
-      if (verify(null, msg, ring[b.id], Buffer.from(String(b.sig), 'base64'))) seen.add(b.id);
+      const { id, sig } = b; // each value is read once, so the counted voter is the verified voter
+      if (typeof id !== 'string' || typeof sig !== 'string' || !Object.hasOwn(ring, id)) continue;
+      if (verify(null, Buffer.from(ballotText(id, plan, choice, digest, successor)), ring[id], Buffer.from(sig, 'base64'))) seen.add(id);
     } catch { /* an unverifiable ballot is not a vote */ }
   }
   return seen.size >= 2;
@@ -169,12 +171,14 @@ export function signEvidence(privateKey, body) {
   const payload = canonical({ schema: EVIDENCE, ...body });
   return { payload, sig: sign(null, Buffer.from(payload), privateKey).toString('base64') };
 }
+/** The signed text is read once: what was verified is what is parsed and what the digest covers. */
 function openEvidence(att, pub, role) {
   try {
-    if (!att || typeof att.payload !== 'string' || typeof att.sig !== 'string' ||
-        !verify(null, Buffer.from(att.payload), pub, Buffer.from(att.sig, 'base64'))) return null;
-    const o = parseJsonRejectDuplicateKeys(att.payload);
-    return o.schema === EVIDENCE && o.role === role ? o : null;
+    const { payload, sig } = att;
+    if (typeof payload !== 'string' || typeof sig !== 'string' ||
+        !verify(null, Buffer.from(payload), pub, Buffer.from(sig, 'base64'))) return null;
+    const body = parseJsonRejectDuplicateKeys(payload);
+    return body.schema === EVIDENCE && body.role === role ? { body, digest: digestOf(payload) } : null;
   } catch { return null; }
 }
 const RIGHT_STATES = ['closed', 'attempting', 'unknown', 'delivered'];
@@ -201,12 +205,13 @@ export function assessEvidence({ old, successor = null, nonce = null, sender, se
   const bad = !inquiry ? linkFailures(o, sp.plan, op.digest)
     : [o.generation !== 1 && 'generation', nonce === o.nonce && 'nonce_reused'].filter(Boolean);
   if (bad.length) return hold('PLAN_LINK', { link_failures: bad, ...none });
-  const ring = normalizeRing(pins?.ring), sd = der(pins?.settlement);
+  const witness = pins?.settlement, ring = normalizeRing(pins?.ring), sd = der(witness);
   if (!ring || !sd || !Object.hasOwn(ring, o.owner) || Object.keys(ring).some(i => der(ring[i]) === sd)) return ev(['pinned_witnesses']);
   if (!Number.isInteger(now)) return ev(['clock']);
-  const a = openEvidence(sender, ring[o.owner], 'sender'), b = openEvidence(settlement, pins.settlement, 'settlement');
-  const missing = [!a && 'sender_evidence', !b && 'settlement_evidence'].filter(Boolean);
+  const bySender = openEvidence(sender, ring[o.owner], 'sender'), bySettlement = openEvidence(settlement, witness, 'settlement');
+  const missing = [!bySender && 'sender_evidence', !bySettlement && 'settlement_evidence'].filter(Boolean);
   if (missing.length) return ev(missing);
+  const a = bySender.body, b = bySettlement.body;
   for (const e of [a, b]) {
     if (e.scope !== o.scope || e.operation_id !== o.operation_id || e.generation !== o.generation || e.plan_digest !== op.digest ||
         e.target !== o.target || e.payload_digest !== o.payload_digest) return ev(['matching_evidence']);
@@ -214,7 +219,7 @@ export function assessEvidence({ old, successor = null, nonce = null, sender, se
     if (!Number.isInteger(e.expires_at) || e.expires_at <= now) return ev(['unexpired_evidence']);
   }
   if (a.closed !== true || typeof a.consumed !== 'boolean' || !RIGHT_STATES.includes(a.right_state) ||
-      a.consumed !== (a.right_state !== 'closed')) return ev(['sender_closed_and_consumption_known']);
+      a.consumed !== (a.right_state !== 'closed') || (!a.consumed && (a.consumed_at ?? null) !== null)) return ev(['sender_closed_and_consumption_known']);
   const open = [b.sender_stopped !== true && 'sender_stopped', b.fenced !== true && 'sender_path_fenced'].filter(Boolean);
   if (a.right_state === 'attempting') {
     // The right stays 'attempting' (it is never rewritten). The only way past it is the pinned settlement
@@ -237,7 +242,16 @@ export function assessEvidence({ old, successor = null, nonce = null, sender, se
   // only after a repeated query and, unless the right was never used, a signed stop and fence of the old path.
   if (b.queries < 2) return ev(['settlement_requery']);
   if (a.right_state !== 'closed' && open.length) return hold('OLD_PATH_OPEN', { missing: open, right_state: a.right_state, ...none });
-  const settlement_digest = digestOf(settlement.payload);
+  // The old path can deliver until it is fenced, so only a search that ran past the fence covers the send, and a
+  // fence from before the right was consumed is not a fence of this send. The witness signs fenced_at and cutoff,
+  // the old owner signs consumed_at. A right consumed under 1.1.0-rc.0 has no such time: it stays on HOLD.
+  if (a.right_state !== 'closed') {
+    const untimed = [!Number.isInteger(a.consumed_at) && 'sender_consumed_at', !Number.isInteger(b.fenced_at) && 'settlement_fenced_at'].filter(Boolean);
+    if (untimed.length) return ev(untimed);
+    if (b.fenced_at < a.consumed_at) return ev(['fence_after_send']);
+    if (b.cutoff <= b.fenced_at) return ev(['search_after_fence']);
+  }
+  const settlement_digest = bySettlement.digest;
   if (!inquiry && sp.plan.settlement_digest !== settlement_digest) return hold('ABORT_UNBOUND', { missing: ['settlement_cited_by_history'], ...none });
   return decide('REISSUE_CONFIRMED', 'NOT_EXECUTED', { assessed: 'REISSUE', settlement_digest, ...none });
 }
@@ -255,34 +269,33 @@ const POSIX = process.platform !== 'win32';
 function guardDirectory(path) {
   if (!POSIX) return;
   let st;
-  try { st = lstatSync(dirname(resolve(path))); } catch { throw new Error('PEER_DIR_UNSAFE'); }
+  try { st = lstatSync(dirname(path)); } catch { throw new Error('PEER_DIR_UNSAFE'); }
   if (!st.isDirectory() || st.uid !== process.getuid() || (st.mode & 0o022) !== 0) throw new Error('PEER_DIR_UNSAFE');
 }
 /**
- * Claim the store file before SQLite opens it and keep that handle until SQLite has opened the same path.
- * init creates the file exclusively (0600, never following a symlink); an existing store is opened without
- * following a symlink, so a missing file is never created by this step.
+ * Note which file the path names before SQLite opens it. init creates the file exclusively (0600, never
+ * following a symlink); an existing store must be a regular file, so a missing one is never created here.
+ * No descriptor stays open on an existing store: POSIX drops every lock this process holds on a file as soon
+ * as it closes any descriptor of that file, which would release a transaction running in another thread.
  */
 function claimStore(path, init) {
-  const nofollow = fsc.O_NOFOLLOW ?? 0;
-  const flags = init ? fsc.O_WRONLY | fsc.O_CREAT | fsc.O_EXCL | nofollow : fsc.O_RDONLY | nofollow;
-  let fd;
-  try { fd = openSync(path, flags, 0o600); } catch (e) {
+  try {
+    if (init) closeSync(openSync(path, fsc.O_WRONLY | fsc.O_CREAT | fsc.O_EXCL | (fsc.O_NOFOLLOW ?? 0), 0o600));
+    const st = lstatSync(path, { bigint: true });
+    if (st.isFile()) return st;
+  } catch (e) {
     if (e?.code === 'EEXIST') throw new Error('PEER_EXISTS');
     if (e?.code === 'ENOENT' && !init) throw new Error('PEER_STORE_MISSING');
-    throw new Error('PEER_STORE_INVALID');
   }
-  try {
-    const st = fstatSync(fd, { bigint: true });
-    if (!st.isFile()) throw new Error('PEER_STORE_INVALID');
-    return { fd, st };
-  } catch (e) { closeSync(fd); throw e; }
+  throw new Error('PEER_STORE_INVALID');
 }
-/** True only while the path still names the very file that was claimed (same device and file ID). */
+/** True only while the path still names the very file that was claimed (same device, file ID and creation time). */
 function stillSame(path, st) {
   try {
     const now = lstatSync(path, { bigint: true });
-    return now.isFile() && now.dev === st.dev && now.ino === st.ino;
+    // Where the system has no creation time it reports the change time, which moves with every write: skip it then.
+    const born = st.birthtimeNs === st.ctimeNs || now.birthtimeNs === st.birthtimeNs;
+    return now.isFile() && now.dev === st.dev && now.ino === st.ino && born;
   } catch { return false; }
 }
 
@@ -292,56 +305,91 @@ function stillSame(path, st) {
  * Use a local disk exclusive to this peer, in a directory only this user can write.
  * Network or synced folders are unsafe.
  *
- * Limits: node:sqlite has no "do not create" option, so if the file vanishes in the instant between the
- * claim and SQLite's open, SQLite creates an empty file. This function then fails closed
+ * Limits: SQLite is given a plain path, for which it creates a missing file. So if the file vanishes in the
+ * instant between the claim and SQLite's open, an empty file appears. This function then fails closed
  * (PEER_STORE_CHANGED) and never uses it, but it does not delete or recreate anything; the host removes
- * that stray empty file. Identity is checked by device and file ID, held open across SQLite's open; a swap
- * that is reverted before the check cannot be excluded without a file-descriptor based SQLite API.
+ * that stray empty file. Identity is checked by device, file ID and creation time; a swap that is reverted
+ * before the check cannot be excluded without a file-descriptor based SQLite API.
  * On Windows no POSIX mode or owner check is possible: restrict the directory with host ACLs.
+ * A store holds a private key, so on POSIX an existing one is refused (PEER_PERMISSIONS) unless it belongs to
+ * this user and no other user has access. An interrupted init leaves an empty store (PEER_STORE_INVALID).
  * After init the host calls pin() exactly once to fix the ring and the settlement key.
  * Restoring an older copy of the store is forbidden: it revives spent send rights and ballots, so a send that
  * already happened could be sent again (see docs/RECOVERY-RUNTIME.md).
  * Input: path, id and scope must be strings and init a boolean (default false); anything else, including values
  * that would only be implicitly converted, is rejected with PEER_INPUT before any file is touched.
  */
-export async function openPeer({ path, id, scope, init = false, ...rest }) {
-  if (typeof path !== 'string' || typeof id !== 'string' || typeof scope !== 'string' || typeof init !== 'boolean'
+export async function openPeer({ path: given, id, scope, init = false, ...rest }) {
+  if (typeof given !== 'string' || typeof id !== 'string' || typeof scope !== 'string' || typeof init !== 'boolean'
     || !ID.test(id) || !ID.test(scope) || Object.keys(rest).length) throw new Error('PEER_INPUT');
   const Database = await loadSqlite();
   if (!Database) throw new Error('SQLITE_UNAVAILABLE');
+  const path = resolve(given); // absolute, so SQLite never reads it as a URI or as ':memory:'
   guardDirectory(path);
   const claim = claimStore(path, init);
   let db = null;
   try {
     db = new Database(path);
-    if (!stillSame(path, claim.st)) throw new Error('PEER_STORE_CHANGED');
+    if (!stillSame(path, claim)) throw new Error('PEER_STORE_CHANGED');
     const peer = buildPeer(db, { path, id, scope, init });
-    if (!stillSame(path, claim.st)) { peer.close(); db = null; throw new Error('PEER_STORE_CHANGED'); }
+    if (!stillSame(path, claim)) { peer.close(); db = null; throw new Error('PEER_STORE_CHANGED'); }
     return peer;
   } catch (e) {
     // Any failure after the handle exists must release it, or the file stays locked (EBUSY on Windows).
     if (db) { try { db.close(); } catch { /* keep original error */ } }
     throw e;
-  } finally { closeSync(claim.fd); }
+  }
 }
 
+/** When each right was consumed, by the host clock. */
+const SENDS = 'CREATE TABLE IF NOT EXISTS sends(op TEXT,gen INTEGER,at INTEGER NOT NULL,PRIMARY KEY(op,gen))';
 function buildPeer(db, { path, id, scope, init }) {
-  db.exec('PRAGMA busy_timeout=5000;PRAGMA journal_mode=DELETE;PRAGMA synchronous=FULL');
-  if (init) {
-    if (POSIX) { // a failure to restrict the key store is fatal; Windows relies on host ACLs
-      try { chmodSync(path, 0o600); if ((statSync(path).mode & 0o077) !== 0) throw new Error('mode'); } catch { throw new Error('PEER_PERMISSIONS'); }
+  // Durability. In DELETE mode a commit is the removal of the journal file, and FULL does not sync that removal:
+  // after a power loss the journal can come back and roll a spent right back. TRUNCATE syncs the emptied journal
+  // before the commit returns. fullfsync makes macOS flush the drive cache too; other systems ignore it.
+  db.exec('PRAGMA busy_timeout=5000;PRAGMA journal_mode=TRUNCATE;PRAGMA synchronous=EXTRA;PRAGMA fullfsync=ON');
+  // Every transaction also counts itself, so every commit writes and syncs. Otherwise a repeated call that changes
+  // nothing could sign a vote or an attestation whose first commit had failed before it reached the disk.
+  const tx = fn => {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const r = fn(), n = db.prepare('PRAGMA user_version').get().user_version;
+      db.exec(`PRAGMA user_version=${(n + 1) % 0x7fffffff};COMMIT`);
+      return r;
+    } catch (e) {
+      try { db.exec('ROLLBACK'); } catch { /* SQLite already rolled back; keep the original error */ }
+      throw e;
     }
-    const k = generateWitness();
-    db.exec(`CREATE TABLE peer(k INTEGER PRIMARY KEY CHECK(k=1),id TEXT,scope TEXT,pub TEXT,priv TEXT);
-      CREATE TABLE pins(k INTEGER PRIMARY KEY CHECK(k=1),ring TEXT,settlement TEXT,fp TEXT);
-      CREATE TABLE votes(op TEXT,gen INTEGER,choice TEXT,digest TEXT,successor TEXT,PRIMARY KEY(op,gen,choice));
-      CREATE TABLE rights(op TEXT,gen INTEGER,state TEXT,digest TEXT,PRIMARY KEY(op,gen))`);
-    db.prepare('INSERT INTO peer VALUES(1,?,?,?,?)').run(id, scope, k.publicKey, k.privateKey);
+  };
+  if (POSIX) { // a failure to restrict the key store is fatal; Windows relies on host ACLs
+    try {
+      if (init) chmodSync(path, 0o600);
+      const st = statSync(path);
+      if ((st.mode & 0o077) !== 0 || st.uid !== process.getuid()) throw new Error('mode');
+    } catch { throw new Error('PEER_PERMISSIONS'); }
   }
+  if (init) {
+    const k = generateWitness();
+    tx(() => { // all or nothing: an interrupted init never leaves a half-built store
+      db.exec(`CREATE TABLE peer(k INTEGER PRIMARY KEY CHECK(k=1),id TEXT,scope TEXT,pub TEXT,priv TEXT);
+        CREATE TABLE pins(k INTEGER PRIMARY KEY CHECK(k=1),ring TEXT,settlement TEXT,fp TEXT);
+        CREATE TABLE votes(op TEXT,gen INTEGER,choice TEXT,digest TEXT,successor TEXT,PRIMARY KEY(op,gen,choice));
+        CREATE TABLE rights(op TEXT,gen INTEGER,state TEXT,digest TEXT,PRIMARY KEY(op,gen));${SENDS}`);
+      db.prepare('INSERT INTO peer VALUES(1,?,?,?,?)').run(id, scope, k.publicKey, k.privateKey);
+    });
+  }
+  const tables = db.prepare("SELECT count(*) n FROM sqlite_master WHERE type='table' AND name IN ('peer','pins','votes','rights')").get().n;
+  if (tables !== 4) throw new Error('PEER_STORE_INVALID');
   const me = db.prepare('SELECT * FROM peer WHERE k=1').get();
   if (!me || me.id !== id || me.scope !== scope) throw new Error('PEER_IDENTITY');
+  db.exec(SENDS); // a store made by 1.1.0-rc.0 gains the table once its identity is confirmed
   const myKey = der(me.pub);
-  const tx = fn => { db.exec('BEGIN IMMEDIATE'); try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; } };
+  const rightRow = (op, gen) => db.prepare('SELECT r.*,s.at FROM rights r LEFT JOIN sends s ON s.op=r.op AND s.gen=r.gen WHERE r.op=? AND r.gen=?').get(op, gen);
+  /** A time without a right: the right was used and its row is gone. It is never handed out or attested again. */
+  const rightLost = (op, gen) => !rightRow(op, gen) && !!db.prepare('SELECT 1 FROM sends WHERE op=? AND gen=?').get(op, gen);
+  /** A store failure is a refusal, never an exception that leaves the caller guessing. */
+  const storeError = e => ({ store_error: String(e?.errstr ?? e?.message ?? 'unknown') });
+  const vote = fn => { try { const reason = tx(fn); return reason ? refuse(reason) : null; } catch (e) { return refuse('STORE_UNAVAILABLE', storeError(e)); } };
   const fingerprint = (ring, settlement) => canonical({ ring: Object.fromEntries(Object.keys(ring).map(i => [i, der(ring[i])])), settlement: der(settlement) });
   const validPin = (ring, settlement) => {
     const r = normalizeRing(ring), sd = der(settlement);
@@ -387,7 +435,7 @@ function buildPeer(db, { path, id, scope, init }) {
       if (!pins) return refuse('PIN_MISSING');
       if (!p || p.plan.scope !== scope) return refuse('PLAN_INVALID');
       const { operation_id: op, generation: gen } = p.plan;
-      const out = tx(() => {
+      const refused = vote(() => {
         if (gen > 1) {
           const c = db.prepare("SELECT * FROM votes WHERE op=? AND gen=? AND choice='CLOSE'").get(op, gen - 1);
           if (!c || c.successor !== p.digest) return 'PREVIOUS_GENERATION_NOT_CLOSED';
@@ -397,7 +445,7 @@ function buildPeer(db, { path, id, scope, init }) {
         const r = db.prepare("SELECT * FROM votes WHERE op=? AND gen=? AND choice='SEND'").get(op, gen);
         return r.digest === p.digest && r.successor === null ? null : 'CONFLICTING_CHOICE';
       });
-      return out ? refuse(out) : { ok: true, next_action: 'Hand the ballot to the owner. Two SEND ballots for exactly this plan are needed.', resend_allowed: false, ballot: signBallot(p.plan, 'SEND', p.digest, null) };
+      return refused ?? { ok: true, next_action: 'Hand the ballot to the owner. Two SEND ballots for exactly this plan are needed.', resend_allowed: false, ballot: signBallot(p.plan, 'SEND', p.digest, null) };
     },
     /**
      * Vote CLOSE on the old generation, for one named successor, only on REISSUE evidence that is still
@@ -411,32 +459,35 @@ function buildPeer(db, { path, id, scope, init }) {
       const p = parsePlan(old), n = parsePlan(successor);
       if (p.plan.scope !== scope) return refuse('PLAN_INVALID');
       const { operation_id: op, generation: gen } = p.plan;
-      const out = tx(() => {
+      const refused = vote(() => {
         const sent = db.prepare("SELECT * FROM votes WHERE op=? AND gen=? AND choice='SEND'").get(op, gen);
         if (sent && sent.digest !== p.digest) return 'SEND_DIGEST_MISMATCH';
         db.prepare('INSERT OR IGNORE INTO votes VALUES(?,?,?,?,?)').run(op, gen, 'CLOSE', p.digest, n.digest);
         const r = db.prepare("SELECT * FROM votes WHERE op=? AND gen=? AND choice='CLOSE'").get(op, gen);
         return r.digest === p.digest && r.successor === n.digest ? null : 'CONFLICTING_CHOICE';
       });
-      return out ? refuse(out) : { ok: true, next_action: 'Hand the ballot to the successor owner. Two CLOSE ballots naming exactly this successor are needed. Sending is still manual.', resend_allowed: false, ballot: signBallot(p.plan, 'CLOSE', p.digest, n.digest) };
+      return refused ?? { ok: true, next_action: 'Hand the ballot to the successor owner. Two CLOSE ballots naming exactly this successor are needed. Sending is still manual.', resend_allowed: false, ballot: signBallot(p.plan, 'CLOSE', p.digest, n.digest) };
     },
     /**
      * Tombstone a generation so this owner can never spend it later, then attest what it holds.
      * An unfinished send (right consumed, transport not returned) is reported as it is: right_state
-     * 'attempting' is never rewritten as closed.
+     * 'attempting' is never rewritten as closed. consumed_at is the host clock value at which the right
+     * was consumed (null for a right that was never used, or was used by 1.1.0-rc.0).
+     * Returns null when this peer cannot attest. A store failure throws.
      */
     attestSender({ plan: planJson, nonce, expires_at }) {
       const p = parsePlan(planJson);
       if (!pins || !p || p.plan.owner !== id || p.plan.scope !== scope) return null;
       if (typeof nonce !== 'string' || !NONCE.test(nonce) || !Number.isInteger(expires_at)) return null;
       const row = tx(() => {
+        if (rightLost(p.plan.operation_id, p.plan.generation)) return null;
         db.prepare("INSERT OR IGNORE INTO rights VALUES(?,?,'closed',?)").run(p.plan.operation_id, p.plan.generation, p.digest);
-        return db.prepare('SELECT * FROM rights WHERE op=? AND gen=?').get(p.plan.operation_id, p.plan.generation);
+        return rightRow(p.plan.operation_id, p.plan.generation);
       });
-      if (row.digest !== p.digest) return null;
+      if (row?.digest !== p.digest) return null;
       return signEvidence(me.priv, { role: 'sender', scope, operation_id: p.plan.operation_id, generation: p.plan.generation,
         target: p.plan.target, plan_digest: p.digest, payload_digest: p.plan.payload_digest, nonce, expires_at, closed: true,
-        consumed: row.state !== 'closed', right_state: row.state });
+        consumed: row.state !== 'closed', right_state: row.state, consumed_at: row.at });
     },
     /**
      * Send at most once per generation. Transport, clock and authority are host-injected.
@@ -444,13 +495,13 @@ function buildPeer(db, { path, id, scope, init }) {
      * The host callback gets {plan_digest, authority_ref, operation_id, generation, target} and must return
      * {current:true, authority_ref, plan_digest} for exactly this plan. The host must also bind the real
      * destination of `transport` to the plan target; ARC cannot see where the transport goes.
-     * The durable right is consumed (committed, fsynced) before the transport is called. That row is the
-     * dispatch record: `submitted` in the result is the value for anchor.submitted, also when the same call
+     * The durable right is consumed, with the clock value, before the transport is called (committed and synced
+     * to disk). That row is the dispatch record: `submitted` in the result is the value for anchor.submitted, also when the same call
      * is repeated after a crash (it then reports the spent right and sends nothing). The transport gets the
      * operation ID as idempotency_key, the same for both generations, so a receiver can deduplicate.
      */
     async sendOnce(args) {
-      const { plan: planJson, payload, grant, fence = [], old = null, evidence = null, declared, authority, transport, clock, ...extra } = args ?? {};
+      const { plan: planJson, payload, grant, fence = [], old = null, evidence = null, declared: given, authority, transport, clock, ...extra } = args ?? {};
       const none = { send_right: 'NOT_CONSUMED' };
       const H = (reason, more = {}) => hold(reason, { ...none, ...more });
       const bad = [...rejected(args), ...Object.keys(extra)];
@@ -464,9 +515,10 @@ function buildPeer(db, { path, id, scope, init }) {
       if (typeof payload !== 'string' || digestOf(payload) !== plan.payload_digest) return H('PAYLOAD_MISMATCH');
       if (!countQuorum(grant, pins.ring, plan, 'SEND', digest, null)) return H('GRANT_QUORUM');
       // The plan must be exactly what the declared G1 history and approval produce.
+      const declared = { bundle: given?.bundle, anchor: given?.anchor, history: given?.history }; // later host changes do not count
       let again;
       try {
-        again = await createDispatchPlan({ bundle: declared?.bundle, anchor: declared?.anchor, history: declared?.history, payload, scope,
+        again = await createDispatchPlan({ ...declared, payload, scope,
           owner: plan.owner, nonce: plan.nonce, authority_ref: plan.authority_ref,
           prior: plan.generation > 1 ? old : null, prior_authority_ref: plan.prior_authority_ref });
       } catch { again = null; }
@@ -496,20 +548,35 @@ function buildPeer(db, { path, id, scope, init }) {
         const second = checkEvidence();
         if (second.stop) return second.stop;
       }
-      const won = tx(() => {
-        if (db.prepare("SELECT 1 FROM votes WHERE op=? AND gen=? AND choice='CLOSE'").get(plan.operation_id, plan.generation)) return false;
-        return db.prepare("INSERT OR IGNORE INTO rights VALUES(?,?,'attempting',?)").run(plan.operation_id, plan.generation, digest).changes === 1;
-      });
+      const at = clockNow(clock);
+      if (at === null) return H('CLOCK');
+      const { operation_id: op, generation: gen } = plan;
       const before = parseJsonRejectDuplicateKeys(declared.anchor).submitted; // already validated above
+      let won, row, lost;
+      try {
+        ({ won, row, lost } = tx(() => {
+          const lost = rightLost(op, gen);
+          const closed = db.prepare("SELECT 1 FROM votes WHERE op=? AND gen=? AND choice='CLOSE'").get(op, gen);
+          const won = !closed && !lost && db.prepare("INSERT OR IGNORE INTO rights VALUES(?,?,'attempting',?)").run(op, gen, digest).changes === 1;
+          if (won) db.prepare('INSERT INTO sends VALUES(?,?,?)').run(op, gen, at);
+          return { won, lost, row: rightRow(op, gen) };
+        }));
+      } catch (e) { return hold('STORE_UNAVAILABLE', { send_right: 'UNKNOWN', ...storeError(e) }); }
       if (!won) {
-        const row = db.prepare('SELECT * FROM rights WHERE op=? AND gen=?').get(plan.operation_id, plan.generation);
-        return hold('RIGHT_UNAVAILABLE', { operation_id: plan.operation_id, generation: plan.generation, send_right: 'SPENT_OR_CLOSED',
-          right_state: row?.state ?? 'closed', ...(row && row.digest !== digest ? { right_plan: 'OTHER' } : { submitted: before + (row && row.state !== 'closed' ? 1 : 0) }) });
+        return hold('RIGHT_UNAVAILABLE', { operation_id: op, generation: gen, send_right: 'SPENT_OR_CLOSED',
+          right_state: lost ? 'missing' : row?.state ?? 'closed',
+          ...(row && row.digest !== digest ? { right_plan: 'OTHER' } : { submitted: before + (lost || (row && row.state !== 'closed') ? 1 : 0) }) });
       }
       const submitted = before + 1;
       const meta = { operation_id: plan.operation_id, generation: plan.generation, idempotency_key: plan.operation_id, target: plan.target };
-      // Returns the state the store really holds: if the update fails the right stays 'attempting'.
-      const mark = state => { try { tx(() => db.prepare('UPDATE rights SET state=? WHERE op=? AND gen=? AND state=\'attempting\'').run(state, plan.operation_id, plan.generation)); return state; } catch { return 'attempting'; } };
+      // Reports only what was confirmed: if the update fails the answer is 'attempting', the state that needs the
+      // most proof, and a row that vanished meanwhile is 'missing' (treat the store as lost).
+      const mark = state => {
+        try {
+          return tx(() => db.prepare("UPDATE rights SET state=? WHERE op=? AND gen=? AND digest=? AND state='attempting'").run(state, op, gen, digest).changes === 1
+            ? state : rightRow(op, gen)?.state ?? 'missing');
+        } catch { return 'attempting'; }
+      };
       try { await transport(payload, meta); } catch {
         const right_state = mark('unknown');
         return decide('SEND_UNKNOWN', 'SEND_UNKNOWN', { operation_id: plan.operation_id, generation: plan.generation, send_right: 'CONSUMED', right_state, submitted });

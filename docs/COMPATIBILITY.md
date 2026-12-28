@@ -4,9 +4,9 @@ This document is the canonical compatibility commitment for the 1.x line, curren
 
 ## Recovery preview 1.1.0-rc.0
 
-Target version: `1.1.0-rc.0` (npm `next`, a candidate; the stable version remains `1.0.1`). This channel adds one asynchronous function, [validateTaskRecovery](TASK-RECOVERY.md), with identical exports from the package root and /core. It is a declaration check only: recovery is not executed, no approval or freshness is verified, and no compensation is performed. The legacy comparison checks this exact addition before comparing earlier exports and reports. Existing CLI, schema and digest contracts are unchanged.
+Version: `1.1.0-rc.0`, a preview on npm `next` since 2026-12-22. The stable version remains `1.0.1`. This channel adds one asynchronous function, [validateTaskRecovery](TASK-RECOVERY.md), with identical exports from the package root and /core. It is a declaration check only: recovery is not executed, no approval or freshness is verified, and no compensation is performed. The legacy comparison checks this exact addition before comparing earlier exports and reports. Existing CLI, schema and digest contracts are unchanged.
 
-The candidate also adds one optional Node-only subpath, `@netsujo/agent-role-contracts/runtime/recovery` ([RECOVERY-RUNTIME.md](RECOVERY-RUNTIME.md)). It is not exported from the root or /core, so those export sets are unchanged. This candidate is unpublished and source-only: nothing here is available from npm yet. It never opens a network connection and loads `node:sqlite` only when a peer store is opened.
+The preview also adds one optional Node-only subpath, `@netsujo/agent-role-contracts/runtime/recovery` ([RECOVERY-RUNTIME.md](RECOVERY-RUNTIME.md)). It is not exported from the root or /core, so those export sets are unchanged. This source tree corrects that subpath after publication; the published archive cannot change ([corrections](RECOVERY-RUNTIME.md#corrections-since-110-rc0)). It never opens a network connection and loads `node:sqlite` only when a peer store is opened.
 
 ## Migrating from 0.5.0
 
@@ -32,7 +32,7 @@ The published stable package is `@netsujo/agent-role-contracts@1.0.1`, requires 
 | `@netsujo/agent-role-contracts/adapters/filesystem-write` | `./src/filesystem-write-adapter.mjs` | `validateFilesystemWriteMapping` |
 | `@netsujo/agent-role-contracts/schemas/*` | `./schemas/*` | the schema files listed below |
 
-**Release-candidate difference (`1.1.0-rc.0`, source-only, as of 2026-12-21).** The table above is the stable `1.0.1` contract and is unchanged. The `1.1.0-rc.0` candidate additionally exports `validateTaskRecovery` from the root and `./core` entries, and adds the opt-in `@netsujo/agent-role-contracts/runtime/recovery` subpath (`./src/runtime-recovery.mjs`) with seven functions: `parsePlan`, `createDispatchPlan`, `generateWitness`, `signEvidence`, `assessEvidence`, `openPeer`, `newNonce`. These exist only in the source tree: `1.1.0-rc.0` is not published to npm as of 2026-12-21, and the `next` dist-tag pointed to `0.5.0-alpha.1` when checked that day. To try the candidate, use a locally packed tarball (`npm pack`) rather than `npm install` from the registry. Stable `1.0.x` and `latest` are unchanged.
+**Preview difference (`1.1.0-rc.0`, npm `next`, as of 2026-12-28).** The table above is the stable `1.0.1` contract and is unchanged. The `1.1.0-rc.0` preview additionally exports `validateTaskRecovery` from the root and `./core` entries, and adds the opt-in `@netsujo/agent-role-contracts/runtime/recovery` subpath (`./src/runtime-recovery.mjs`) with seven functions: `parsePlan`, `createDispatchPlan`, `generateWitness`, `signEvidence`, `assessEvidence`, `openPeer`, `newNonce`. It was published on 2026-12-22 from commit `01fec1efb48cc556a44053ee6ba3cb687d21699d`, and `next` pointed to it when checked on 2026-12-28. Pin the exact version when you install it. Stable `1.0.x` and `latest` are unchanged.
 
 Every core and finance export on the root facade is the identical JavaScript value exported by its explicit subpath. The filesystem adapter is intentionally not exported from root or `/core`.
 
