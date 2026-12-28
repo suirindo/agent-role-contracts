@@ -131,6 +131,7 @@ test('the binding demo that entry 02 cites still reproduces, and follow-on candi
 const entries = [
   ['02-signed-pass-wrong-commit', '02-signed-pass-wrong-commit/review-receipt-fixture.mjs', /5\/5 fixture assertions passed/],
   ['03-candidate-controls-own-check', '03-candidate-controls-own-check/run.mjs', /Demo complete: every observed result matched the expectation \(demo exit 0\)\./],
+  ['04-right-file-different-edit', '04-right-file-different-edit/run.mjs', /ARC reports the same for both edits\. The content check separates them\./],
 ];
 for (const [name, script, done] of entries) {
   test(`entry ${name.slice(0, 2)} fixture runs offline, and the index and both languages link it`, () => {
@@ -171,4 +172,21 @@ test('entry 03 credits Iliya Oblakov in both languages, keeps his results separa
   assert.match(enText, /A fresh checkout is not execution identity/);
   assert.match(enText, /What ARC checked and did not/);
   assert.match(enText, /we did not re-run them/);
+});
+
+test('entry 04 credits Signed Edit Verifier, pins its receipts and keeps our run of it apart from the demo', () => {
+  const [enText, jaText] = ['04-right-file-different-edit.md', '04-right-file-different-edit.ja.md'].map(f => read(labDir, f));
+  for (const text of [enText, jaText]) {
+    const opening = text.split(/^## /m)[0];
+    assert.match(opening, /Signed Edit Verifier.{1,2}\[@agent-handoff-contract\]/);
+    assert.ok(opening.includes('/signed-edit-verifier/blob/2ace8561a7261ab2756565929c23fda1ec6844ff/examples/typo-fix/receipts.json'));
+    const rows = opening.split('\n').filter(l => l.startsWith('| ')).slice(2);
+    assert.deepEqual(rows.map(row => row.split('|').slice(2, 4).map(cell => cell.trim())), [['PASS', 'MATCH'], ['PASS', 'MISMATCH']]);
+    assert.ok(text.includes('`execution_authorized`'));
+  }
+  assert.match(enText, /On 2026-12-23 we ran the author's `demo\.py` once at that commit/);
+  assert.match(enText, /does not run Signed Edit Verifier/);
+  assert.match(enText, /not third-party validation/);
+  assert.match(jaText, /2026-12-23に、同じコミットの`demo\.py`を/);
+  assert.match(jaText, /Signed Edit Verifierを実行しません/);
 });
