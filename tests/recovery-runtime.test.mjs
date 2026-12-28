@@ -5,7 +5,7 @@ import {syncBuiltinESMExports} from 'node:module';
 import {generateKeyPairSync} from 'node:crypto';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {spawn} from 'node:child_process';
+import {spawn,spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
 import {bundle,start,propose,observe,A} from './recovery-fixture.mjs';
@@ -71,7 +71,7 @@ test('payload must be bound to the approved action; PLAN_READY has its own next 
 });
 sq('happy path sends once; duplicate and restart cannot send again; pin survives restart',async()=>{
   const P=await peers();const {x,r}=await plan1('op-h');const s=sender();
-  const args={plan:r.plan,declared:declared(x),payload:PAYLOAD,grant:grant(P,r.plan),authority:approve('auth-1'),transport:s.transport};
+  const args={plan:r.plan,declared:declared(x),payload:PAYLOAD,grant:grant(P,r.plan),authority:approve('auth-1'),clock:clock(3),transport:s.transport};
   const a=await P.A.sendOnce(args);assert.equal(a.state,'SENT');assert.equal(a.exactly_once_claimed,false);assert.equal(s.calls.length,1);
   assert.equal(s.calls[0][1].idempotency_key,'op-h');
   assert.equal((await P.A.sendOnce(args)).reason,'RIGHT_UNAVAILABLE');
@@ -81,18 +81,18 @@ sq('happy path sends once; duplicate and restart cannot send again; pin survives
 });
 sq('concurrent sends on one peer: exactly one transport call',async()=>{
   const P=await peers();const {x,r}=await plan1('op-race');const s=sender();
-  const args={plan:r.plan,declared:declared(x),payload:PAYLOAD,grant:grant(P,r.plan),authority:approve('auth-1'),transport:async(p,m)=>{await new Promise(z=>setTimeout(z,20));s.calls.push(1);}};
+  const args={plan:r.plan,declared:declared(x),payload:PAYLOAD,grant:grant(P,r.plan),authority:approve('auth-1'),clock:clock(3),transport:async(p,m)=>{await new Promise(z=>setTimeout(z,20));s.calls.push(1);}};
   const res=await Promise.all([1,2,3,4].map(()=>P.A.sendOnce(args)));
   assert.equal(res.filter(v=>v.state==='SENT').length,1);assert.equal(s.calls.length,1);
 });
 sq('another owner is refused',async()=>{
   const P=await peers();const {x,r}=await plan1('op-own');const s=sender();
-  const res=await P.B.sendOnce({plan:r.plan,declared:declared(x),payload:PAYLOAD,grant:grant(P,r.plan),authority:approve('auth-1'),transport:s.transport});
+  const res=await P.B.sendOnce({plan:r.plan,declared:declared(x),payload:PAYLOAD,grant:grant(P,r.plan),authority:approve('auth-1'),clock:clock(3),transport:s.transport});
   assert.equal(res.reason,'OWNER_MISMATCH');assert.equal(s.calls.length,0);
 });
 sq('negative: payload, quorum, authority/plan_digest binding, tampered plan, forged ballot',async()=>{
   const P=await peers();const {x,r}=await plan1('op-neg');const s=sender();
-  const base={plan:r.plan,declared:declared(x),payload:PAYLOAD,authority:approve('auth-1'),transport:s.transport};
+  const base={plan:r.plan,declared:declared(x),payload:PAYLOAD,authority:approve('auth-1'),clock:clock(3),transport:s.transport};
   const g=grant(P,r.plan);
   assert.equal((await P.A.sendOnce({...base,grant:g,payload:PAYLOAD+'x'})).reason,'PAYLOAD_MISMATCH');
   assert.equal((await P.A.sendOnce({...base,grant:[g[0]]})).reason,'GRANT_QUORUM');
@@ -111,7 +111,7 @@ sq('negative: payload, quorum, authority/plan_digest binding, tampered plan, for
 });
 sq('a hand-written plan is not bound to the declared G1 and approval',async()=>{
   const s=sender();
-  const base={payload:PAYLOAD,authority:approve('auth-1'),transport:s.transport};
+  const base={payload:PAYLOAD,authority:approve('auth-1'),clock:clock(3),transport:s.transport};
   const sorted=o=>JSON.stringify(Object.fromEntries(Object.entries(o).sort(([a],[b])=>a<b?-1:1)));
   {const P=await peers();const {x,r}=await plan1('op-hand');
     const forged=sorted({...parsePlan(r.plan).plan,target:'docs/other.md'});
@@ -149,7 +149,7 @@ sq('missing pin or recreated same-name store cannot send even with replayed legi
   const g=grant(P,r.plan);
   const d2=mkdtempSync(join(dir,'q'));
   const fresh=await openPeer({path:join(d2,'A.db'),id:'A',scope:'scope-1',init:true});
-  const args={plan:r.plan,declared:declared(x),payload:PAYLOAD,grant:g,authority:approve('auth-1'),transport:s.transport};
+  const args={plan:r.plan,declared:declared(x),payload:PAYLOAD,grant:g,authority:approve('auth-1'),clock:clock(3),transport:s.transport};
   const res=await fresh.sendOnce(args);assert.equal(res.reason,'PIN_MISSING');assert.equal(res.send_right,'NOT_CONSUMED');
   assert.equal(fresh.voteSend(r.plan).reason,'PIN_MISSING');
   assert.equal(fresh.attestSender({plan:r.plan,nonce:newNonce(),expires_at:100}),null);
@@ -161,7 +161,7 @@ sq('missing pin or recreated same-name store cannot send even with replayed legi
 });
 sq('per-operation overrides of anchors or time are rejected',async()=>{
   const P=await peers();const {x,r}=await plan1('op-ovr');const s=sender();
-  const base={plan:r.plan,declared:declared(x),payload:PAYLOAD,grant:grant(P,r.plan),authority:approve('auth-1'),transport:s.transport};
+  const base={plan:r.plan,declared:declared(x),payload:PAYLOAD,grant:grant(P,r.plan),authority:approve('auth-1'),clock:clock(3),transport:s.transport};
   for(const k of ['ring','witnesses','pins','now']){
     const res=await P.A.sendOnce({...base,[k]:P.ring});assert.equal(res.reason,'ARG_REJECTED');assert.equal(res.send_right,'NOT_CONSUMED');
   }
@@ -170,7 +170,7 @@ sq('per-operation overrides of anchors or time are rejected',async()=>{
 });
 sq('transport failure leaves an unknown, never a resend',async()=>{
   const P=await peers();const {x,r}=await plan1('op-unk');let calls=0;
-  const args={plan:r.plan,declared:declared(x),payload:PAYLOAD,grant:grant(P,r.plan),authority:approve('auth-1'),transport:async()=>{calls++;throw new Error('net');}};
+  const args={plan:r.plan,declared:declared(x),payload:PAYLOAD,grant:grant(P,r.plan),authority:approve('auth-1'),clock:clock(3),transport:async()=>{calls++;throw new Error('net');}};
   const a=await P.A.sendOnce(args);assert.equal(a.state,'SEND_UNKNOWN');assert.equal(a.resend_allowed,false);
   assert.equal((await P.A.sendOnce(args)).reason,'RIGHT_UNAVAILABLE');assert.equal(calls,1);
   assert.equal(JSON.stringify(a).includes(PAYLOAD),false);
@@ -186,13 +186,13 @@ sq('missing store is not recreated; wrong identity refused',async()=>{
 });
 
 // ---- takeover: the real flow apply -> send -> settlement evidence -> aborted -> retry -> generation 2
-const STOP={sender_stopped:true,fenced:true};
+const STOP={sender_stopped:true,fenced:true,fenced_at:4}; // after the send (3), before the search ends (5)
 const effect=(payload_digest,target=A)=>({target,payload_digest});
 // The inquiry nonce is chosen first. The successor plan reuses it, so no evidence has to be predicted.
 async function world(P,op,{lost=true,gate=null,seen=null,evidence={}}={}){
   const {x,r:r1}=await plan1(op);
   const g1=grant(P,r1.plan);
-  const sending=P.A.sendOnce({plan:r1.plan,declared:declared(x),payload:PAYLOAD,grant:g1,authority:approve('auth-1'),transport:async()=>{if(seen)seen.push(1);if(gate)await gate;if(lost)throw new Error('lost');}});
+  const sending=P.A.sendOnce({plan:r1.plan,declared:declared(x),payload:PAYLOAD,grant:g1,authority:approve('auth-1'),clock:clock(3),transport:async()=>{if(seen)seen.push(1);if(gate)await gate;if(lost)throw new Error('lost');}});
   const res=gate?null:await sending;
   const inquiry=newNonce();
   observe(x,[],'aborted',dg(settle(P,r1,inquiry,evidence).payload));
@@ -228,7 +228,7 @@ sq('takeover real flow: confirmed aborted + re-approval sends generation 2 exact
   const args={plan:w.r2.plan,declared:w.d2,payload:PAYLOAD,grant:['A','B'].map(i=>P[i].voteSend(w.r2.plan).ballot),fence:close.map(c=>c.ballot),old:w.r1.plan,evidence:ev,authority:approve('auth-2'),transport:s.transport,clock:clock()};
   const res=await P.B.sendOnce(args);assert.equal(res.state,'SENT',JSON.stringify(res));
   assert.equal((await P.B.sendOnce(args)).reason,'RIGHT_UNAVAILABLE');assert.equal(s.calls.length,1);
-  assert.equal((await P.A.sendOnce({plan:w.r1.plan,declared:w.d2,payload:PAYLOAD,grant:w.g1,authority:approve('auth-1'),transport:s.transport})).state,'HOLD');
+  assert.equal((await P.A.sendOnce({plan:w.r1.plan,declared:w.d2,payload:PAYLOAD,grant:w.g1,authority:approve('auth-1'),clock:clock(3),transport:s.transport})).state,'HOLD');
   assert.equal(P.A.voteSend(w.r1.plan).reason,'GENERATION_CLOSED');
   assert.equal(s.calls.length,1);
 });
@@ -285,7 +285,7 @@ sq('attest before the owner sends tombstones the generation: late send refused',
   const P=await peers();const {x,r}=await plan1('op-tomb');const s=sender();
   const att=P.A.attestSender({plan:r.plan,nonce:newNonce(),expires_at:100});
   assert.match(att.payload,/"right_state":"closed"/);assert.match(att.payload,/"consumed":false/);
-  const res=await P.A.sendOnce({plan:r.plan,declared:declared(x),payload:PAYLOAD,grant:grant(P,r.plan),authority:approve('auth-1'),transport:s.transport});
+  const res=await P.A.sendOnce({plan:r.plan,declared:declared(x),payload:PAYLOAD,grant:grant(P,r.plan),authority:approve('auth-1'),clock:clock(3),transport:s.transport});
   assert.equal(res.reason,'RIGHT_UNAVAILABLE');assert.equal(s.calls.length,0);
   assert.equal(P.A.attestSender({plan:r.plan,nonce:'x',expires_at:1}),null);
   assert.equal(P.A.attestSender({plan:r.plan,nonce:newNonce(),expires_at:1.5}),null);
@@ -305,7 +305,7 @@ sq('SEND vs CLOSE: both orders conflict; owner own CLOSE blocks its send; split 
   // the owner closes, then its own sendOnce (replayed G1 ballots) cannot take the right
   const s=sender();
   assert.equal(closeAll(P,w,ev,['A'])[0].ok,true);
-  const res=await P.A.sendOnce({plan:w.r1.plan,declared:w.d2,payload:PAYLOAD,grant:w.g1,authority:approve('auth-1'),transport:s.transport});
+  const res=await P.A.sendOnce({plan:w.r1.plan,declared:w.d2,payload:PAYLOAD,grant:w.g1,authority:approve('auth-1'),clock:clock(3),transport:s.transport});
   assert.notEqual(res.state,'SENT');assert.equal(s.calls.length,0);
 });
 sq('generation 2 link: reused authority/nonce, wrong target/payload/prior ref, wrong head grant are refused with reasons',async()=>{
@@ -415,7 +415,7 @@ sq('dead sender, died right after consuming the right: stopped+fenced evidence r
   assert.equal((await P.B.sendOnce(args)).reason,'RIGHT_UNAVAILABLE');
   assert.equal(s.calls.length,1);
   // the old generation can never send again
-  assert.equal((await P.A.sendOnce({plan:w.r1.plan,declared:w.d2,payload:PAYLOAD,grant:w.g1,authority:approve('auth-1'),transport:s.transport})).state,'HOLD');
+  assert.equal((await P.A.sendOnce({plan:w.r1.plan,declared:w.d2,payload:PAYLOAD,grant:w.g1,authority:approve('auth-1'),clock:clock(3),transport:s.transport})).state,'HOLD');
   assert.equal(s.calls.length,1);
 });
 sq('attempting stays HOLD unless sealed, drained, stopped and fenced are all true, signed, fresh and bound',async()=>{
@@ -521,7 +521,7 @@ const patched=(name,fake,fn)=>async()=>{ // temporarily replace one fs function 
 const storeDir=()=>mkdtempSync(join(dir,'s'));
 sq('sendOnce rejects non-function authority/transport before the right is consumed',async()=>{
   const P=await peers();const {x,r}=await plan1('op-hd');const s=sender();
-  const base={plan:r.plan,declared:declared(x),payload:PAYLOAD,grant:grant(P,r.plan)};
+  const base={plan:r.plan,declared:declared(x),payload:PAYLOAD,grant:grant(P,r.plan),clock:clock(3)};
   for(const bad of [undefined,null,'fn',{},42]){
     assert.equal((await P.A.sendOnce({...base,authority:bad,transport:s.transport})).reason,'HANDLER_INVALID');
     assert.equal((await P.A.sendOnce({...base,authority:approve('auth-1'),transport:bad})).reason,'HANDLER_INVALID');
@@ -555,7 +555,7 @@ sq('pin reads back correctly after restart; tampered stored pin fails closed',as
   assert.equal(again.pin({ring:P.ring,settlement:P.settlement.publicKey}).ok,true);
   assert.equal(again.pin({ring:P.ring,settlement:generateWitness().publicKey}).reason,'PIN_CONFLICT');
   const {x,r}=await plan1('op-rs');const s=sender();
-  const res=await again.sendOnce({plan:r.plan,declared:declared(x),payload:PAYLOAD,grant:grant(P,r.plan,['B','C']),authority:approve('auth-1'),transport:s.transport});
+  const res=await again.sendOnce({plan:r.plan,declared:declared(x),payload:PAYLOAD,grant:grant(P,r.plan,['B','C']),authority:approve('auth-1'),clock:clock(3),transport:s.transport});
   assert.equal(res.state,'SENT');
   again.close();
   const {DatabaseSync}=await import('node:sqlite');
@@ -602,7 +602,7 @@ sq('existing store swapped for another file between claim and open fails closed 
   (await openPeer({path:other,id:'X',scope:'scope-1',init:true})).close();
   const swap={done:false,fn:p=>{renameSync(p,join(d,'orig.db'));renameSync(other,p);}};
   const real=fs.lstatSync;
-  fs.lstatSync=function(p,...a){if(typeof p==='string'&&p===path&&!swap.done){swap.done=true;swap.fn(p);}return real.call(this,p,...a);};
+  fs.lstatSync=function(p,...a){const st=real.call(this,p,...a);if(p===path&&!swap.done){swap.done=true;swap.fn(p);}return st;}; // right after the claim
   syncBuiltinESMExports();
   try{await assert.rejects(openPeer({path,id:'X',scope:'scope-1'}),/PEER_STORE_CHANGED/);}
   finally{fs.lstatSync=real;syncBuiltinESMExports();}
@@ -612,14 +612,15 @@ sq('existing store swapped for another file between claim and open fails closed 
 sq('existing store deleted between claim and open: SQLite creates an empty file, which is refused and left for the host',{skip:!POSIX&&'POSIX only'},async()=>{
   const d=storeDir();const path=join(d,'X.db');
   (await openPeer({path,id:'X',scope:'scope-1',init:true})).close();
-  const real=fs.fstatSync;let done=false;
-  fs.fstatSync=function(fd,...a){const r=real.call(this,fd,...a);if(!done){done=true;unlinkSync(path);}return r;};
+  const real=fs.lstatSync;let done=false;
+  fs.lstatSync=function(p,...a){const r=real.call(this,p,...a);if(p===path&&!done){done=true;unlinkSync(path);}return r;};
   syncBuiltinESMExports();
   try{await assert.rejects(openPeer({path,id:'X',scope:'scope-1'}),/PEER_STORE_CHANGED/);}
-  finally{fs.fstatSync=real;syncBuiltinESMExports();}
+  finally{fs.lstatSync=real;syncBuiltinESMExports();}
   assert.equal(done,true);
   assert.equal(statSync(path).size,0); // the unavoidable empty file: not used, not deleted
-  await assert.rejects(openPeer({path,id:'X',scope:'scope-1'}),/./); // an empty store never opens as a peer
+  if(POSIX)chmodSync(path,0o600);
+  await assert.rejects(openPeer({path,id:'X',scope:'scope-1'}),/PEER_STORE_INVALID/); // an empty store never opens as a peer
 });
 sq('openPeer rejects non-string ids, scopes and non-boolean init with PEER_INPUT before creating anything',async()=>{
   const d=mkdtempSync(join(dir,'v'));let converted=0;
@@ -649,7 +650,7 @@ sq('openPeer rejects non-string ids, scopes and non-boolean init with PEER_INPUT
 const inquire=(P,r1,nonce,o,now=10)=>assessEvidence({old:r1.plan,nonce,sender:P.A.attestSender({plan:r1.plan,nonce,expires_at:100}),settlement:settle(P,r1,nonce,o),pins:pinsOf(P),now});
 sq('end to end: send, independent settlement, consistent history',async()=>{
   const P=await peers();const {x,r}=await plan1('op-e2e');const s=sender();
-  const res=await P.A.sendOnce({plan:r.plan,declared:declared(x),payload:PAYLOAD,grant:grant(P,r.plan),authority:approve('auth-1'),transport:s.transport});
+  const res=await P.A.sendOnce({plan:r.plan,declared:declared(x),payload:PAYLOAD,grant:grant(P,r.plan),authority:approve('auth-1'),clock:clock(3),transport:s.transport});
   assert.equal(res.state,'SENT');assert.equal(res.submitted,1);assert.equal(res.right_state,'delivered');
   const v=inquire(P,r,newNonce(),{found:[effect(dg(s.calls[0][0]),s.calls[0][1].target)]});
   assert.equal(v.state,'NO_RESEND');assert.equal(v.settlement_digest,undefined);
@@ -659,7 +660,7 @@ sq('end to end: send, independent settlement, consistent history',async()=>{
 });
 sq('lost response, effect received late: one empty query holds, the next finds it, history never says aborted',async()=>{
   const P=await peers();const {x,r}=await plan1('op-late');const received=[];
-  const args={plan:r.plan,declared:declared(x),payload:PAYLOAD,grant:grant(P,r.plan),authority:approve('auth-1'),transport:async(p,m)=>{received.push(effect(dg(p),m.target));throw new Error('response lost');}};
+  const args={plan:r.plan,declared:declared(x),payload:PAYLOAD,grant:grant(P,r.plan),authority:approve('auth-1'),clock:clock(3),transport:async(p,m)=>{received.push(effect(dg(p),m.target));throw new Error('response lost');}};
   const res=await P.A.sendOnce(args);
   assert.equal(res.state,'SEND_UNKNOWN');assert.equal(res.submitted,1);assert.equal(res.right_state,'unknown');
   const early=inquire(P,r,newNonce(),{found:[],queries:1});
@@ -732,13 +733,13 @@ sq('an inquiry without a successor plan can never close a generation',async()=>{
 });
 sq('approval revoked after the votes: nothing is sent and the right stays unused',async()=>{
   const P=await peers();const {x,r}=await plan1('op-rev');const s=sender();let live=true;
-  const args={plan:r.plan,declared:declared(x),payload:PAYLOAD,grant:grant(P,r.plan),authority:async c=>({current:live,authority_ref:'auth-1',plan_digest:c.plan_digest}),transport:s.transport};
+  const args={plan:r.plan,declared:declared(x),payload:PAYLOAD,grant:grant(P,r.plan),authority:async c=>({current:live,authority_ref:'auth-1',plan_digest:c.plan_digest}),clock:clock(3),transport:s.transport};
   live=false;const res=await P.A.sendOnce(args);
   assert.equal(res.reason,'AUTHORITY');assert.equal(res.send_right,'NOT_CONSUMED');assert.equal(res.submitted,undefined);assert.equal(s.calls.length,0);
 });
 sq('compensation stays outside the gate: no plan for it, and a delivered right is not reissued after cleanup',async()=>{
   const P=await peers();const {x,r}=await plan1('op-comp');const s=sender();
-  await P.A.sendOnce({plan:r.plan,declared:declared(x),payload:PAYLOAD,grant:grant(P,r.plan),authority:approve('auth-1'),transport:s.transport});
+  await P.A.sendOnce({plan:r.plan,declared:declared(x),payload:PAYLOAD,grant:grant(P,r.plan),authority:approve('auth-1'),clock:clock(3),transport:s.transport});
   observe(x,['docs/b.md']);await propose(x,'compensate','docs/b.md',withPayload(PAYLOAD));
   const make=o=>createDispatchPlan({...declared(x),payload:PAYLOAD,scope:'scope-1',owner:'B',authority_ref:'auth-3',nonce:newNonce(),...o});
   const comp=await make({});assert.equal(comp.state,'HOLD');assert.equal(comp.recovery_state,'COMPENSATE_DECLARED');
@@ -754,30 +755,176 @@ test('parsePlan checks type and size before parsing',async()=>{
 
 // ---- Real processes: a separate connection per process on one store, and a killed sender. ----
 const CHILD=fileURLToPath(new URL('./recovery-send-child.mjs',import.meta.url));
+const children=new Set(); // none may outlive this file, whatever a test did
+test.after(()=>{for(const p of children)p.kill('SIGKILL');});
 function child(job){
-  const p=spawn(process.execPath,[CHILD,job],{stdio:['ignore','pipe','inherit']});let out='';
+  const p=spawn(process.execPath,[CHILD,job],{stdio:['ignore','pipe','inherit']});let out='';children.add(p);
   p.stdout.on('data',d=>{out+=d;});
-  return {p,done:new Promise(z=>p.on('close',(code,signal)=>z({code,signal,out})))};
+  return {p,done:new Promise(z=>p.on('close',(code,signal)=>{children.delete(p);z({code,signal,out});}))};
 }
-async function childJob(P,op,name,hangAfterSend){
-  const {x,r}=await plan1(op);const g=grant(P,r.plan);P.A.close();
-  const log=join(P.d,'effects.log'),file=join(P.d,name);
-  const args={plan:r.plan,declared:declared(x),payload:PAYLOAD,grant:g};
-  writeFileSync(file,JSON.stringify({path:join(P.d,'A.db'),scope:'scope-1',log,hangAfterSend,args}));
-  return {file,log,args,effects:()=>existsSync(log)?readFileSync(log,'utf8').split('\n').filter(Boolean):[]};
+async function childJob(P,ops,extra={}){
+  const sends=[];
+  for(const op of ops){const {x,r}=await plan1(op);sends.push({plan:r.plan,declared:declared(x),payload:PAYLOAD,grant:grant(P,r.plan)});}
+  P.A.close();
+  const log=join(P.d,'effects.log'),file=join(P.d,'job.json');
+  writeFileSync(file,JSON.stringify({path:join(P.d,'A.db'),scope:'scope-1',log,sends,...extra}));
+  return {file,sends,effects:()=>existsSync(log)?readFileSync(log,'utf8').split('\n').filter(Boolean):[]};
 }
-sq('two processes race on one store: one effect, one held',{timeout:60000},async()=>{
-  const P=await peers();const j=await childJob(P,'op-proc','job.json',false);
+sq('two processes race on one store: one effect, one held, for every operation',{timeout:120000},async()=>{
+  const P=await peers();const ops=Array.from({length:25},(_,i)=>'op-proc-'+i);
+  // Both processes meet right before the right is consumed, once per operation; without that they may simply run one after the other.
+  const j=await childJob(P,ops,{meet:mkdtempSync(join(P.d,'meet-')),parties:2});
   const res=(await Promise.all([child(j.file).done,child(j.file).done])).map(o=>{assert.equal(o.code,0);return JSON.parse(o.out);});
-  assert.deepEqual(res.map(v=>v.state).sort(),['HOLD','SENT']);
-  assert.equal(res.find(v=>v.state==='HOLD').reason,'RIGHT_UNAVAILABLE');assert.equal(j.effects().length,1);
+  ops.forEach((op,i)=>{
+    const pair=res.map(r=>r[i]);assert.deepEqual(pair.map(v=>v.state).sort(),['HOLD','SENT'],op);
+    assert.equal(pair.find(v=>v.state==='HOLD').reason,'RIGHT_UNAVAILABLE',op);
+  });
+  assert.deepEqual(j.effects().sort(),[...ops].sort());
 });
 sq('sender process killed after the effect: restart reports the spent right and never sends again',{timeout:60000},async()=>{
-  const P=await peers();const j=await childJob(P,'op-kill','job.json',true);const c=child(j.file);
-  const until=Date.now()+30000;while(!j.effects().length&&Date.now()<until)await new Promise(z=>setTimeout(z,20));
+  const P=await peers();const j=await childJob(P,['op-kill'],{hangAfterSend:true});const c=child(j.file);
+  let ended=null;c.done.then(o=>{ended=o;});
+  while(!j.effects().length&&!ended)await new Promise(z=>setTimeout(z,20));
+  assert.equal(ended,null,'the sender ended by itself before its effect: '+JSON.stringify(ended));
   c.p.kill('SIGKILL');await c.done;assert.equal(j.effects().length,1);
   P.A=await openPeer({path:join(P.d,'A.db'),id:'A',scope:'scope-1'});const s=sender();
-  const again=await P.A.sendOnce({...j.args,authority:approve('auth-1'),transport:s.transport});
+  const again=await P.A.sendOnce({...j.sends[0],authority:approve('auth-1'),clock:clock(4),transport:s.transport});
   assert.equal(again.reason,'RIGHT_UNAVAILABLE');assert.equal(again.right_state,'attempting');assert.equal(again.submitted,1);
   assert.equal(s.calls.length,0);assert.equal(j.effects().length,1);
+  // the time at which the right was consumed survived the crash with the right
+  assert.equal(JSON.parse(P.A.attestSender({plan:j.sends[0].plan,nonce:newNonce(),expires_at:100}).payload).consumed_at,3);
+});
+
+// ---- Findings of the 1.1.0-rc.0 review (issue #151). Each test fails on commit 01fec1ef. ----
+const sqlite=async()=>(await import('node:sqlite')).DatabaseSync;
+async function rawStore(P,id,fn){const D=await sqlite();const raw=new D(join(P.d,id+'.db'));raw.exec('PRAGMA journal_mode=TRUNCATE'); // Windows cannot delete a journal the peer has open
+  try{return fn(raw);}finally{raw.close();}}
+async function firstSend(P,op,o={}){
+  const {x,r}=await plan1(op);const s=sender();
+  return {r,s,args:{plan:r.plan,declared:declared(x),payload:PAYLOAD,grant:grant(P,r.plan),authority:approve('auth-1'),clock:clock(3),transport:s.transport,...o}};
+}
+sq('a spent right is on disk before the transport runs: the journal is truncated and synced, never just unlinked',async()=>{
+  // DELETE mode with FULL does not sync the removal of the journal. After a power loss the old journal rolls the
+  // spent right back and the same call sends again. TRUNCATE syncs the emptied journal inside the commit.
+  const D=await sqlite();const real=D.prototype.exec;let seen=null;
+  D.prototype.exec=function(sql){const r=real.call(this,sql);if(/PRAGMA/.test(sql))seen=['journal_mode','synchronous','fullfsync'].map(k=>this.prepare('PRAGMA '+k).get()[k]);return r;};
+  let P;try{P=await peers();}finally{D.prototype.exec=real;}
+  assert.deepEqual(seen,['truncate',3,1]);
+  const f=await firstSend(P,'op-dur');let journal=null;
+  await P.A.sendOnce({...f.args,transport:async()=>{const j=join(P.d,'A.db-journal');journal=existsSync(j)?statSync(j).size:'absent';}});
+  assert.equal(journal,0);
+});
+sq('zero found counts only when the search ran past the fence, and the fence came after the send',async()=>{
+  const P=await peers();const f=await firstSend(P,'op-cut',{clock:clock(7),transport:async()=>{throw new Error('lost');}});
+  assert.equal((await P.A.sendOnce(f.args)).state,'SEND_UNKNOWN');
+  const ask=(cutoff,fenced_at,o)=>inquire(P,f.r,newNonce(),{cutoff,extra:{...STOP,fenced_at},...o});
+  for(const [cutoff,fenced_at,miss] of [[3,2,'fence_after_send'],[10,6,'fence_after_send'],[-1,8,'search_after_fence'],[7,8,'search_after_fence'],[8,8,'search_after_fence'],
+    [9,undefined,'settlement_fenced_at'],[9,'8','settlement_fenced_at'],[9,null,'settlement_fenced_at']]){
+    const v=inquire(P,f.r,newNonce(),{cutoff,extra:fenced_at===undefined?{sender_stopped:true,fenced:true}:{...STOP,fenced_at}});
+    assert.equal(v.state,'HOLD');assert.deepEqual(v.missing,[miss],cutoff+'/'+fenced_at);assert.equal(v.settlement_digest,undefined);
+  }
+  assert.equal(ask(9,8).state,'REISSUE_CONFIRMED');
+  // an effect that was found is never hidden behind the times
+  assert.equal(ask(0,0,{found:[effect(parsePlan(f.r.plan).plan.payload_digest)]}).state,'NO_RESEND');
+  // a right consumed by 1.1.0-rc.0 has no recorded time: the zero cannot be tied to the send
+  await rawStore(P,'A',raw=>raw.exec('DROP TABLE sends'));
+  P.A.close();P.A=await openPeer({path:join(P.d,'A.db'),id:'A',scope:'scope-1'});
+  assert.deepEqual(ask(9,8).missing,['sender_consumed_at']);
+});
+sq('every send needs a host clock, generation 1 included; nothing is consumed without one',async()=>{
+  const P=await peers();const f=await firstSend(P,'op-clk');
+  for(const bad of [undefined,3,()=>'3',()=>1.5,()=>2**53,()=>{throw new Error('x');}]){
+    const v=await P.A.sendOnce({...f.args,clock:bad});assert.equal(v.reason,'CLOCK');assert.equal(v.send_right,'NOT_CONSUMED');
+  }
+  assert.equal(f.s.calls.length,0);assert.equal((await P.A.sendOnce(f.args)).state,'SENT');
+});
+sq('an interrupted init leaves an empty store, refused with a clear reason and never half-built',async()=>{
+  const D=await sqlite();const path=join(storeDir(),'X.db');const real=D.prototype.prepare;
+  D.prototype.prepare=function(sql){if(/INSERT INTO peer/.test(sql))throw new Error('interrupted');return real.call(this,sql);};
+  try{await assert.rejects(openPeer({path,id:'X',scope:'scope-1',init:true}),/interrupted/);}finally{D.prototype.prepare=real;}
+  const raw=new D(path);try{assert.equal(raw.prepare('SELECT count(*) n FROM sqlite_master').get().n,0);}finally{raw.close();}
+  await assert.rejects(openPeer({path,id:'X',scope:'scope-1'}),/PEER_STORE_INVALID/);
+  await assert.rejects(openPeer({path,id:'X',scope:'scope-1',init:true}),/PEER_EXISTS/); // still never overwritten
+});
+sq('a failing store gives HOLD or a refusal with the original cause, and sends nothing',async()=>{
+  const P=await peers();const f=await firstSend(P,'op-sto');const other=await plan1('op-sto2');
+  await rawStore(P,'A',raw=>raw.exec("CREATE TRIGGER a BEFORE INSERT ON rights BEGIN SELECT RAISE(ROLLBACK,'x'); END;CREATE TRIGGER b BEFORE INSERT ON votes BEGIN SELECT RAISE(ROLLBACK,'x'); END"));
+  const v=await P.A.sendOnce(f.args);
+  assert.equal(v.state,'HOLD');assert.equal(v.reason,'STORE_UNAVAILABLE');assert.equal(v.send_right,'UNKNOWN');assert.equal(v.store_error,'constraint failed'); // not "cannot rollback"
+  const b=P.A.voteSend(other.r.plan);assert.equal(b.reason,'STORE_UNAVAILABLE');assert.equal(b.ballot,undefined);assert.equal(b.resend_allowed,false);
+  assert.equal(f.s.calls.length,0);
+  await rawStore(P,'A',raw=>raw.exec('DROP TRIGGER a;DROP TRIGGER b'));
+  assert.equal((await P.A.sendOnce(f.args)).state,'SENT');assert.equal(f.s.calls.length,1); // repeating the call is safe
+});
+sq('a store locked by another connection is reported, not thrown',{timeout:30000},async()=>{
+  const P=await peers();const f=await firstSend(P,'op-lck');const D=await sqlite();const raw=new D(join(P.d,'A.db'));raw.exec('BEGIN IMMEDIATE');
+  let v;try{v=await P.A.sendOnce(f.args);}finally{raw.exec('ROLLBACK');raw.close();}
+  assert.equal(v.reason,'STORE_UNAVAILABLE');assert.equal(v.store_error,'database is locked');assert.equal(f.s.calls.length,0);
+  assert.equal((await P.A.sendOnce(f.args)).state,'SENT');
+});
+sq('right_state is what the store holds, also when the row vanished during the transport',async()=>{
+  const P=await peers();const f=await firstSend(P,'op-van');
+  const v=await P.A.sendOnce({...f.args,transport:()=>rawStore(P,'A',raw=>raw.exec('DELETE FROM rights'))});
+  assert.equal(v.state,'SENT');assert.equal(v.right_state,'missing');assert.equal(v.resend_allowed,false);
+  // the recorded time still proves that the right was used: it is not handed out or attested as unused again
+  const again=await P.A.sendOnce(f.args);assert.equal(again.reason,'RIGHT_UNAVAILABLE');assert.equal(again.right_state,'missing');assert.equal(again.submitted,1);assert.equal(f.s.calls.length,0);
+  assert.equal(P.A.attestSender({plan:f.r.plan,nonce:newNonce(),expires_at:100}),null);
+});
+sq('a ballot and a signed statement are read once: a value that changes between reads gains nothing',async()=>{
+  const P=await peers();const f=await firstSend(P,'op-get',{transport:async()=>{throw new Error('lost');}});
+  const [one]=f.args.grant;
+  for(let k=1;k<6;k++){let n=0;const twin={get id(){return n++<k?'A':'B';},sig:one.sig};assert.equal((await P.A.sendOnce({...f.args,grant:[one,twin]})).reason,'GRANT_QUORUM',String(k));}
+  assert.equal((await P.A.sendOnce(f.args)).state,'SEND_UNKNOWN');
+  const nonce=newNonce();const honest=settle(P,f.r,nonce,{extra:{}}),forged=settle(P,f.r,nonce).payload; // the witness never signed the fence
+  const ask=settlement=>assessEvidence({old:f.r.plan,nonce,sender:P.A.attestSender({plan:f.r.plan,nonce,expires_at:100}),settlement,pins:pinsOf(P),now:10});
+  assert.equal(ask(honest).reason,'OLD_PATH_OPEN');
+  for(let k=0;k<6;k++){let n=0;assert.equal(ask({get payload(){return n++<k?honest.payload:forged;},sig:honest.sig}).state,'HOLD',String(k));}
+});
+sq('POSIX: an existing store that other users can read is refused, because it holds the private key',{skip:!POSIX&&'POSIX only'},async()=>{
+  const P=await peers();const path=join(P.d,'A.db');P.A.close();
+  for(const mode of [0o640,0o604,0o644]){chmodSync(path,mode);await assert.rejects(openPeer({path,id:'A',scope:'scope-1'}),/PEER_PERMISSIONS/);}
+  chmodSync(path,0o600);(await openPeer({path,id:'A',scope:'scope-1'})).close();
+});
+sq('opening a peer does not release a transaction this process holds on the same store',{skip:!POSIX&&'POSIX only',timeout:30000},async()=>{
+  const P=await peers();const path=join(P.d,'A.db');const D=await sqlite();const raw=new D(path);
+  const lock="const {DatabaseSync}=await import('node:sqlite');try{new DatabaseSync(process.argv[1]).exec('BEGIN IMMEDIATE');console.log('taken');}catch(e){console.log(e.message);}";
+  const attempt=()=>spawnSync(process.execPath,['--input-type=module','-e',lock,path],{encoding:'utf8'}).stdout.trim();
+  raw.exec('BEGIN IMMEDIATE'); // as another thread would while it consumes a right
+  try{
+    assert.equal(attempt(),'database is locked');
+    const second=await openPeer({path,id:'A',scope:'scope-1'});
+    assert.equal(attempt(),'database is locked');second.close();
+    assert.equal(attempt(),'database is locked');
+  }finally{raw.exec('ROLLBACK');raw.close();}
+});
+sq('a repeated vote or attestation writes again, so nothing is signed that is not on disk',async()=>{
+  // The first commit may fail after the row became visible. A repeat that writes nothing would not sync it.
+  const P=await peers();const {r}=await plan1('op-rep');const {r:r2}=await plan1('op-rep2');
+  const version=()=>rawStore(P,'A',raw=>raw.prepare('PRAGMA user_version').get().user_version);
+  const again=async fn=>{fn();const before=await version();assert.ok(fn());assert.equal(await version(),before+1);};
+  await again(()=>P.A.voteSend(r.plan).ballot);
+  await again(()=>P.A.attestSender({plan:r2.plan,nonce:newNonce(),expires_at:100}));
+});
+sq('a path is always a file: SQLite URIs and :memory: get no special meaning',async()=>{
+  const d=storeDir();const cwd=process.cwd();
+  try{
+    process.chdir(d);
+    for(const path of POSIX?['file:X.db',':memory:','file:Y.db?mode=memory']:['plain.db']){
+      (await openPeer({path,id:'X',scope:'scope-1',init:true})).close();
+      assert.ok(statSync(join(d,path)).size>0,path);if(POSIX)assert.equal(statSync(join(d,path)).mode&0o077,0);
+      (await openPeer({path,id:'X',scope:'scope-1'})).close(); // durable: it opens again
+    }
+    assert.deepEqual(readdirSync(d).filter(f=>/^[XY]\.db/.test(f)),[]);
+  }finally{process.chdir(cwd);}
+});
+sq('what was declared is read once: a change during the approval callback has no effect',async()=>{
+  const P=await peers();const f=await firstSend(P,'op-dec');const live={...f.args.declared};
+  const v=await P.A.sendOnce({...f.args,declared:live,authority:async c=>{live.anchor='{';return {current:true,authority_ref:'auth-1',plan_digest:c.plan_digest};}});
+  assert.equal(v.state,'SENT');assert.equal(v.submitted,1);
+});
+sq('a store with another identity is refused unchanged',async()=>{
+  const P=await peers();P.A.close();await rawStore(P,'A',raw=>raw.exec('DROP TABLE sends')); // as 1.1.0-rc.0 made it
+  const before=readFileSync(join(P.d,'A.db'));
+  await assert.rejects(openPeer({path:join(P.d,'A.db'),id:'B',scope:'scope-1'}),/PEER_IDENTITY/);
+  assert.deepEqual(readFileSync(join(P.d,'A.db')),before);
 });
